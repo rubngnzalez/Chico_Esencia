@@ -1,0 +1,50 @@
+name: Deploy web a Hestia (omshaddai.com)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'shaddai-web/**'
+      - '.github/workflows/deploy-web.yml'
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Credenciales desde el Centro de Mando
+        id: creds
+        env:
+          ARENA13_URL: ${{ secrets.ARENA13_URL }}
+          DEPLOY_SECRET: ${{ secrets.DEPLOY_SECRET }}
+        run: |
+          CREDS=$(curl -sSf -X POST "${ARENA13_URL}/functions/v1/ga13-deploy-creds" \
+            -H "x-deploy-secret: ${DEPLOY_SECRET}" \
+            -H "Content-Type: application/json" -d '{}')
+          HOST=$(echo "$CREDS" | jq -r '.host')
+          SUSER=$(echo "$CREDS" | jq -r '.user')
+          echo "$CREDS" | jq -r '.ssh_key_pem' > /tmp/deploy_key.pem
+          chmod 600 /tmp/deploy_key.pem
+          echo "host=${HOST}" >> "$GITHUB_OUTPUT"
+          echo "user=${SUSER}" >> "$GITHUB_OUTPUT"
+
+      - name: Preparar known_hosts
+        run: |
+          mkdir -p ~/.ssh
+          ssh-keyscan -H 194.147.58.90 >> ~/.ssh/known_hosts
+
+      - name: Deploy (rsync espejo de shaddai-web/)
+        run: |
+          eval $(ssh-agent -s)
+          ssh-add /tmp/deploy_key.pem
+          rsync -az --delete --exclude 'CNAME' --exclude '.nojekyll' \
+            shaddai-web/ "${{ steps.creds.outputs.user }}@${{ steps.creds.outputs.host }}:/home/OmShaddai/web/omshaddai.com/public_html/"
+
+      - name: Smoke test
+        run: |
+          sleep 5
+          curl -sSf https://omshaddai.com/ > /dev/null
+          echo "Web OK en producción"
