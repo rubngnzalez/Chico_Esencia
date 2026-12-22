@@ -39,6 +39,7 @@ export default async function (contenedor, contexto) {
         ${ESTADOS.map((e) => `<option value="${e}" ${filtroEstado === e ? 'selected' : ''}>${e.charAt(0).toUpperCase() + e.slice(1)}</option>`).join('')}
       </select>
       ${esAdmin ? '<span class="texto-suave">El cambio de estado es inmediato.</span>' : '<span class="texto-suave">Solo la administración puede cambiar el estado.</span>'}
+      ${esAdmin ? '<button id="boton-nuevo-pedido" class="boton boton-primario boton-pequeno" type="button" style="margin-left:auto;">+ Nuevo pedido</button>' : ''}
     </div>
     <div id="zona-pedidos" class="zona-tabla"><p class="cargando">Cargando pedidos…</p></div>`;
 
@@ -268,6 +269,20 @@ export default async function (contenedor, contexto) {
     cargar();
   });
 
+  const botonNuevo = contenedor.querySelector('#boton-nuevo-pedido');
+  if (botonNuevo) {
+    botonNuevo.addEventListener('click', async () => {
+      try {
+        const productos = (await asegurar(
+          sb().from('oms_productos').select('id, nombre, codigo, precio, precio_oferta, stock').order('nombre')
+        )) || [];
+        abrirNuevoPedido(productos, cargar);
+      } catch (error) {
+        toast(`No se pudieron cargar los productos: ${error.message}`, 'error');
+      }
+    });
+  }
+
   await cargar();
 }
 
@@ -391,4 +406,215 @@ function abrirDetalle(pedido, lineas, correos = [], seguimientos = [], esAdmin =
       imprimirEtiqueta(pedido, lineas, rem);
     });
   }
+}
+
+// Alta manual de pedidos (solo admin): cliente tecleado a mano, líneas del
+// catálogo o libres, y estado inicial. El pedido se crea «pendiente» y, si se
+// pide un estado posterior, recorre el mismo camino que un pago web
+// (pendiente → pagado → enviado → entregado) para que la base de datos le
+// asigne el número de lote (oms_numerar_pedido) y sincronice el stock
+// (oms_stock_de_pedido), que solo actúan en las transiciones de estado.
+function abrirNuevoPedido(productos, alGuardar) {
+  const opciones = productos.map((p) => {
+    const precio = Number(p.precio_oferta) > 0 ? Number(p.precio_oferta) : Number(p.precio || 0);
+    return `<option value="${escapar(p.id)}" data-nombre="${escapar(p.nombre)}" data-codigo="${escapar(p.codigo || '')}" data-precio="${precio}">${escapar(p.nombre)}${p.codigo ? ` · ${escapar(p.codigo)}` : ''}${Number(p.stock) > 0 ? ` · stock ${p.stock}` : ' · agotado'}</option>`;
+  }).join('');
+
+  const modal = abrirModal('Nuevo pedido manual', `
+    <form class="formulario" data-formulario>
+      <h3 class="detalle-subtitulo">Cliente</h3>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:.6rem;">
+        <div><label>Nombre *</label><input name="nombre" required></div>
+        <div><label>Apellidos</label><input name="apellidos"></div>
+        <div><label>Email</label><input name="email" type="email"></div>
+        <div><label>Teléfono</label><input name="telefono"></div>
+        <div><label>Dirección *</label><input name="direccion" required></div>
+        <div><label>Código postal *</label><input name="cp" required></div>
+        <div><label>Población *</label><input name="poblacion" required></div>
+        <div><label>Provincia</label><input name="provincia"></div>
+        <div><label>País</label><input name="pais" value="España"></div>
+      </div>
+      <h3 class="detalle-subtitulo">Líneas</h3>
+      <div data-lineas></div>
+      <button type="button" class="boton boton-fantasma boton-pequeno" data-anadir>+ Añadir línea</button>
+      <h3 class="detalle-subtitulo">Totales y estado</h3>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:.6rem;">
+        <div><label>Envío (€)</label><input name="envio" type="number" step="0.01" min="0" value="0"></div>
+        <div><label>Método</label>
+          <select name="metodo">
+            <option value="tarjeta">Tarjeta</option>
+            <option value="bizum">Bizum</option>
+            <option value="transferencia">Transferencia</option>
+            <option value="contrareembolso">Contrarrembolso</option>
+          </select>
+        </div>
+        <div><label>Estado inicial</label>
+          <select name="estado">
+            <option value="pendiente">Pendiente</option>
+            <option value="pagado">Pagado</option>
+            <option value="enviado">Enviado</option>
+            <option value="entregado">Entregado</option>
+          </select>
+        </div>
+      </div>
+      <p class="totales-pedido">Subtotal: <strong data-subtotal>${euro(0)}</strong> · Total: <strong data-total>${euro(0)}</strong></p>
+      <p class="texto-suave">Si eliges «pagado», «enviado» o «entregado», el pedido recorre el mismo camino que un pago web: la base de datos le asigna el número de lote y descuenta el stock.</p>
+      <div class="modal-acciones">
+        <button type="button" class="boton boton-fantasma" data-cancelar>Cancelar</button>
+        <button type="submit" class="boton boton-primario">Crear pedido</button>
+      </div>
+    </form>`, '40rem');
+
+  const cuerpo = modal.cuerpo;
+  const zonaLineas = cuerpo.querySelector('[data-lineas]');
+
+  function anadirLinea() {
+    const fila = document.createElement('div');
+    fila.className = 'linea-nueva';
+    fila.innerHTML = `
+      <select name="producto">
+        <option value="">— Línea libre —</option>
+        ${opciones}
+      </select>
+      <input name="nombreLibre" placeholder="Concepto" hidden>
+      <input name="cantidad" type="number" min="1" step="1" value="1" title="Cantidad">
+      <input name="precio" type="number" min="0" step="0.01" placeholder="Precio €" title="Precio unitario">
+      <button type="button" class="boton boton-fantasma boton-pequeno" data-quitar title="Quitar línea">×</button>`;
+    zonaLineas.appendChild(fila);
+  }
+
+  anadirLinea();
+
+  function lineasDelFormulario() {
+    return [...zonaLineas.querySelectorAll('.linea-nueva')]
+      .map((fila) => {
+        const selector = fila.querySelector('select[name="producto"]');
+        const cantidad = Math.max(0, Number.parseInt(fila.querySelector('input[name="cantidad"]').value, 10) || 0);
+        const precio = Math.max(0, Number(String(fila.querySelector('input[name="precio"]').value).replace(',', '.')) || 0);
+        if (!cantidad || precio <= 0) return null;
+        if (selector.value) {
+          const opcion = selector.selectedOptions[0];
+          return { codigo: opcion.dataset.codigo || '', nombre: opcion.dataset.nombre || '', cantidad, precio_unitario: precio };
+        }
+        const nombre = fila.querySelector('input[name="nombreLibre"]').value.trim();
+        if (!nombre) return null;
+        return { codigo: '', nombre, cantidad, precio_unitario: precio };
+      })
+      .filter(Boolean);
+  }
+
+  function recalcular() {
+    const subtotal = lineasDelFormulario().reduce((suma, l) => suma + l.cantidad * l.precio_unitario, 0);
+    const envio = Number(String(cuerpo.querySelector('input[name="envio"]').value).replace(',', '.')) || 0;
+    cuerpo.querySelector('[data-subtotal]').textContent = euro(subtotal);
+    cuerpo.querySelector('[data-total]').textContent = euro(subtotal + envio);
+  }
+
+  zonaLineas.addEventListener('change', (evento) => {
+    const fila = evento.target.closest('.linea-nueva');
+    if (!fila) return;
+    const selector = evento.target.closest('select[name="producto"]');
+    if (selector) {
+      const libre = fila.querySelector('input[name="nombreLibre"]');
+      if (selector.value) {
+        libre.hidden = true;
+        libre.value = '';
+        fila.querySelector('input[name="precio"]').value = selector.selectedOptions[0].dataset.precio || '0';
+      } else {
+        libre.hidden = false;
+        fila.querySelector('input[name="precio"]').value = '';
+      }
+    }
+    recalcular();
+  });
+
+  zonaLineas.addEventListener('input', (evento) => {
+    if (evento.target.matches('input')) recalcular();
+  });
+
+  zonaLineas.addEventListener('click', (evento) => {
+    const boton = evento.target.closest('button[data-quitar]');
+    if (!boton) return;
+    boton.closest('.linea-nueva').remove();
+    if (!zonaLineas.querySelector('.linea-nueva')) anadirLinea();
+    recalcular();
+  });
+
+  cuerpo.querySelector('[data-anadir]').addEventListener('click', anadirLinea);
+  cuerpo.querySelector('input[name="envio"]').addEventListener('input', recalcular);
+  cuerpo.querySelector('[data-cancelar]').addEventListener('click', modal.cerrar);
+
+  cuerpo.querySelector('[data-formulario]').addEventListener('submit', async (evento) => {
+    evento.preventDefault();
+    const campos = evento.target.elements;
+    const lineas = lineasDelFormulario();
+    if (!lineas.length) {
+      toast('Añade al menos una línea con cantidad y precio.', 'error');
+      return;
+    }
+    const botonCrear = evento.target.querySelector('button[type="submit"]');
+    botonCrear.disabled = true;
+    try {
+      const envio = Math.max(0, Number(String(campos.envio.value).replace(',', '.')) || 0);
+      const redondear = (valor) => Math.round(valor * 100) / 100;
+      const subtotal = redondear(lineas.reduce((suma, l) => suma + l.cantidad * l.precio_unitario, 0));
+      const { data: pedidoCreado, error } = await sb().from('oms_pedidos')
+        .insert({
+          numero: `MANUAL-${Date.now()}`,
+          cliente: {
+            nombre: campos.nombre.value.trim(),
+            apellidos: campos.apellidos.value.trim(),
+            email: campos.email.value.trim(),
+            telefono: campos.telefono.value.trim(),
+            direccion: campos.direccion.value.trim(),
+            cp: campos.cp.value.trim(),
+            poblacion: campos.poblacion.value.trim(),
+            provincia: campos.provincia.value.trim(),
+            pais: campos.pais.value.trim() || 'España',
+          },
+          subtotal,
+          envio,
+          total: redondear(subtotal + envio),
+          metodo: campos.metodo.value,
+          estado: 'pendiente',
+        })
+        .select('id')
+        .single();
+      if (error) throw new Error(mensajeError(error));
+
+      const errorLineas = (await sb().from('oms_pedidos_lineas')
+        .insert(lineas.map((l) => ({ ...l, pedido: pedidoCreado.id })))).error;
+      if (errorLineas) throw new Error(mensajeError(errorLineas));
+
+      const estadoDeseado = campos.estado.value;
+      const camino = {
+        pendiente: [],
+        pagado: ['pagado'],
+        enviado: ['pagado', 'enviado'],
+        entregado: ['pagado', 'enviado', 'entregado'],
+      }[estadoDeseado] || [];
+      let parado = false;
+      for (const estado of camino) {
+        const extra = estado === 'pagado' ? { pagado_en: new Date().toISOString() } : {};
+        const errorEstado = (await sb().from('oms_pedidos').update({ estado, ...extra }).eq('id', pedidoCreado.id)).error;
+        if (errorEstado) {
+          toast(`Pedido creado, pero no se pudo marcar «${estado}»: ${mensajeError(errorEstado)}. Cámbiale el estado a mano.`, 'error');
+          parado = true;
+          break;
+        }
+      }
+
+      let referencia = `MANUAL-${Date.now()}`;
+      try {
+        const final = (await asegurar(sb().from('oms_pedidos').select('numero, numero_publico').eq('id', pedidoCreado.id).single()));
+        referencia = final?.numero_publico || final?.numero || referencia;
+      } catch {}
+      toast(`Pedido manual creado${parado ? '' : `: ${referencia}`}.`);
+      modal.cerrar();
+      if (alGuardar) await alGuardar();
+    } catch (error) {
+      toast(error.message, 'error');
+      botonCrear.disabled = false;
+    }
+  });
 }

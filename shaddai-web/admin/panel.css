@@ -1069,6 +1069,13 @@ video.miniatura-tabla { pointer-events: none; }
 .tarjeta-remitente { margin-bottom: 1.2rem; }
 .tarjeta-remitente .remitente-linea { font-size: 0.9rem; color: rgba(217, 212, 197, 0.8); }
 .tarjeta-remitente .remitente-nombre { font-weight: bold; color: var(--crema); }
+
+/* ---------- Nuevo pedido manual ---------- */
+.linea-nueva { display: flex; gap: 0.5rem; align-items: center; margin: 0 0 0.5rem; }
+.linea-nueva select { flex: 1 1 58%; min-width: 0; }
+.linea-nueva input[name="nombreLibre"] { flex: 1 1 58%; min-width: 0; }
+.linea-nueva input[name="cantidad"] { flex: 0 0 4.2rem; min-width: 0; }
+.linea-nueva input[name="precio"] { flex: 0 0 6.2rem; min-width: 0; }
 .etiqueta-prev .etq-rotulo {
   font-size: 0.66rem;
   letter-spacing: 0.18em;
