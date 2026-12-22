@@ -1061,6 +1061,14 @@ video.miniatura-tabla { pointer-events: none; }
   border-bottom: 1px solid #bbb;
   padding-bottom: 0.5rem;
 }
+.etiqueta-prev .etq-nombre-rem {
+  font-weight: bold;
+  font-size: 0.82rem;
+  color: #000;
+}
+.tarjeta-remitente { margin-bottom: 1.2rem; }
+.tarjeta-remitente .remitente-linea { font-size: 0.9rem; color: rgba(217, 212, 197, 0.8); }
+.tarjeta-remitente .remitente-nombre { font-weight: bold; color: var(--crema); }
 .etiqueta-prev .etq-rotulo {
   font-size: 0.66rem;
   letter-spacing: 0.18em;

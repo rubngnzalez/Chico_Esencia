@@ -372,7 +372,7 @@ function abrirDetalle(pedido, lineas, correos = [], seguimientos = [], esAdmin =
     }
   });
 
-  modal.querySelectorAll('button[data-eml]').forEach((boton) => {
+  modal.cuerpo.querySelectorAll('button[data-eml]').forEach((boton) => {
     boton.addEventListener('click', () => {
       const correo = correos.find((o) => o.id === boton.dataset.eml);
       if (!correo) return;
@@ -380,10 +380,14 @@ function abrirDetalle(pedido, lineas, correos = [], seguimientos = [], esAdmin =
     });
   });
 
-  const botonEtiqueta = modal.querySelector('[data-etiqueta]');
+  // El remitente se pide al abrir el detalle: así la función queda en caché
+  // y la impresión no depende de la red en el momento del clic.
+  const promesaRemitente = remitenteActual();
+
+  const botonEtiqueta = modal.cuerpo.querySelector('[data-etiqueta]');
   if (botonEtiqueta) {
     botonEtiqueta.addEventListener('click', async () => {
-      const rem = await remitenteActual();
+      const rem = await promesaRemitente;
       imprimirEtiqueta(pedido, lineas, rem);
     });
   }

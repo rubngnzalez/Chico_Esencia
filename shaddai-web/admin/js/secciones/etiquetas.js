@@ -7,36 +7,19 @@ import { escapar, euro, fechaCorta, toast, abrirModal, etiquetaVacia } from '../
 
 const ESTADOS = ['pagado', 'enviado', 'pendiente', 'entregado', 'cancelado'];
 let filtroEstado = 'pagado';
-let remitenteCache = null;
 
 // Número que se imprime: el definitivo de lote (SHAD01-00001) cuando el pago
 // está verificado; antes de eso, la referencia de pago de Redsys.
 const numeroDe = (pedido) => pedido.numero_publico || pedido.numero;
 
-// Datos del remitente (la tienda) desde Ajustes; si no hay conexión o el rol
-// no puede leer ajustes, se usa el nombre por defecto y se dejan en blanco
-// la dirección y el teléfono.
+// Datos fijos del remitente (la tienda) que se imprimen en toda etiqueta.
 export async function remitenteActual() {
-  if (remitenteCache) return remitenteCache;
-  const porDefecto = {
-    nombre: 'SHADDAI · Esencia de Umbral',
-    direccion: '',
+  return {
+    nombre: 'Shaddai',
+    direccion: 'Calle Sócrates 2ºC · La Línea de la Concepción (Cádiz) 11300 · España',
     telefono: '',
     email: '',
   };
-  try {
-    const fila = await asegurar(sb().from('oms_ajustes').select('contacto, redsys').eq('id', 'general').single());
-    const contacto = fila?.contacto || {};
-    remitenteCache = {
-      nombre: String(fila?.redsys?.nombreComercio || porDefecto.nombre),
-      direccion: String(contacto.direccion || ''),
-      telefono: String(contacto.telefono || ''),
-      email: Array.isArray(contacto.emailsDestino) ? String(contacto.emailsDestino[0] || '') : '',
-    };
-  } catch {
-    remitenteCache = porDefecto;
-  }
-  return remitenteCache;
 }
 
 function lineasTexto(lineas) {
@@ -57,7 +40,8 @@ export function cuerpoEtiqueta(pedido, lineas, rem) {
 
   return `
     <div class="etq-remitente">
-      ${remitenteLineas.map((linea) => `<div>${escapar(linea)}</div>`).join('')}
+      <div class="etq-rotulo">Remitente</div>
+      ${remitenteLineas.map((linea, indice) => `<div${indice === 0 ? ' class="etq-nombre-rem"' : ''}>${escapar(linea)}</div>`).join('')}
     </div>
     <div class="etq-destinatario">
       <div class="etq-rotulo">Destinatario</div>
@@ -89,6 +73,7 @@ export function imprimirEtiqueta(pedido, lineas, rem) {
     justify-content: space-between; gap: 4mm; }
   .etq-remitente { font-size: 8.5pt; color: #333; border-bottom: 1px solid #999;
     padding-bottom: 3mm; }
+  .etq-nombre-rem { font-weight: bold; font-size: 10pt; color: #000; }
   .etq-destinatario { font-size: 12pt; line-height: 1.45; }
   .etq-rotulo { font-size: 8.5pt; letter-spacing: .18em; text-transform: uppercase;
     color: #333; margin-bottom: 2mm; }
@@ -130,11 +115,26 @@ export default async function (contenedor, contexto) {
       </select>
       <span class="texto-suave">Pulsa «Etiqueta» para previsualizar e imprimir el contacto y el envío (A6).</span>
     </div>
+    <div id="zona-remitente" hidden></div>
     <div id="zona-etiquetas" class="zona-tabla"><p class="cargando">Cargando pedidos…</p></div>`;
 
   const zona = contenedor.querySelector('#zona-etiquetas');
   let pedidos = [];
   const rem = await remitenteActual();
+
+  const lineasRemitente = [
+    rem.nombre,
+    rem.direccion,
+    [rem.telefono, rem.email].filter(Boolean).join(' · '),
+  ].filter(Boolean);
+  const zonaRemitente = contenedor.querySelector('#zona-remitente');
+  zonaRemitente.hidden = false;
+  zonaRemitente.innerHTML = `
+    <div class="tarjeta tarjeta-remitente">
+      <div class="tarjeta-titulo">Remitente de las etiquetas</div>
+      ${lineasRemitente.map((linea, indice) => `<div class="remitente-linea${indice === 0 ? ' remitente-nombre' : ''}">${escapar(linea)}</div>`).join('')}
+      <p class="texto-suave" style="margin:.6rem 0 0;">Estos datos son fijos y se imprimen arriba de cada etiqueta.</p>
+    </div>`;
 
   async function cargar() {
     zona.innerHTML = '<p class="cargando">Cargando pedidos…</p>';
