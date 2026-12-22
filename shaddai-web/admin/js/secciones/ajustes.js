@@ -306,9 +306,12 @@ function pintarSmtp(zona, datos) {
     campoInterruptor('activo', 'SMTP activo', datos.activo),
     `<p class="nota-secreto">${hayClave ? 'Hay una contraseña guardada. Escribe una nueva solo si quieres reemplazarla.' : 'Sin contraseña guardada.'}</p>
      <div class="ayuda-seccion">
-       <p><strong>Sobre el envío real:</strong> la web usa Resend (secreto <code>RESEND_API_KEY</code> de las Edge
-       Functions, fase 2). Esta sección SMTP se guarda como referencia y como remitente (De:) de todos los correos.
-       Sin envío real configurado, cada correo queda en <em>Email marketing → Bandeja de salida</em> descargable como .eml.</p>
+       <p><strong>Sobre el envío real:</strong> hay dos caminos. (1) <strong>SMTP de esta sección</strong> (recomendado):
+       con «SMTP activo», cada correo nuevo de la bandeja sale por este servidor (p. ej. smtp.gmail.com:587; Gmail exige
+       una <em>contraseña de aplicación</em>, no la normal). Requiere la función <code>oms-correo-smtp</code> desplegada y
+       el token <code>correo_smtp_token</code> en vault. (2) <strong>Resend</strong> (secreto <code>RESEND_API_KEY</code>),
+       el envío clásico de las Edge Functions. Sin ninguno de los dos, cada correo queda en
+       <em>Email marketing → Bandeja de salida</em> descargable como .eml y se puede reintentar desde la bandeja.</p>
      </div>`);
   formulario.addEventListener('submit', async (evento) => {
     evento.preventDefault();

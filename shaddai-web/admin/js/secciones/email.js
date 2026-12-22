@@ -307,7 +307,7 @@ async function pintarOutbox(zona) {
 
   zona.innerHTML = `
     <div class="barra-herramientas">
-      <p class="texto-suave">${pendientes.length} correo${pendientes.length === 1 ? '' : 's'} guardado${pendientes.length === 1 ? '' : 's'} (sin envío real configurado o con la función de emails sin desplegar).</p>
+      <p class="texto-suave">${pendientes.length} correo${pendientes.length === 1 ? '' : 's'} guardado${pendientes.length === 1 ? '' : 's'}. Con «SMTP activo» en Ajustes los correos nuevos salen solos por SMTP; los pendientes se reintentan aquí.</p>
     </div>
     <div class="zona-tabla">
     ${pendientes.length ? `
@@ -323,6 +323,7 @@ async function pintarOutbox(zona) {
             <td>${badgeEstado(o.estado === 'pendiente' ? 'pendiente' : 'enviada', o.estado)}</td>
             <td class="alineado-derecha">
               <button class="boton boton-fantasma boton-pequeno" data-accion="eml" type="button">Descargar .eml</button>
+              ${o.estado === 'pendiente' ? '<button class="boton boton-fantasma boton-pequeno" data-accion="smtp" type="button">Reintentar (SMTP)</button>' : ''}
               ${o.estado === 'pendiente' ? '<button class="boton boton-fantasma boton-pequeno" data-accion="marcar" type="button">Marcar enviado</button>' : ''}
             </td>
           </tr>`).join('')}
@@ -339,6 +340,18 @@ async function pintarOutbox(zona) {
     if (boton.dataset.accion === 'eml') {
       const eml = fila.eml || generarEml(fila);
       descargarEml(`correo-${(fila.asunto || 'shaddai').slice(0, 40).replace(/[^\w-]+/g, '-')}.eml`, eml);
+      return;
+    }
+    if (boton.dataset.accion === 'smtp') {
+      boton.disabled = true;
+      try {
+        const respuesta = await invocarFuncion('oms-correo-smtp', { id: fila.id });
+        toast(respuesta?.mensaje || respuesta?.aviso || 'Correo enviado por SMTP.');
+        pintarOutbox(zona);
+      } catch (error) {
+        toast(error.message, 'error');
+        boton.disabled = false;
+      }
       return;
     }
     if (boton.dataset.accion === 'marcar') {
