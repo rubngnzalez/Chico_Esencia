@@ -13,13 +13,15 @@ let filtroEstado = 'pagado';
 const numeroDe = (pedido) => pedido.numero_publico || pedido.numero;
 
 // Datos fijos del remitente (la tienda) que se imprimen en toda etiqueta.
+const REMITENTE_FIJO = {
+  nombre: 'Shaddai',
+  direccion: 'Calle Sócrates 2ºC · La Línea de la Concepción (Cádiz) 11300 · España',
+  telefono: '',
+  email: '',
+};
+
 export async function remitenteActual() {
-  return {
-    nombre: 'Shaddai',
-    direccion: 'Calle Sócrates 2ºC · La Línea de la Concepción (Cádiz) 11300 · España',
-    telefono: '',
-    email: '',
-  };
+  return { ...REMITENTE_FIJO };
 }
 
 function lineasTexto(lineas) {
@@ -32,10 +34,11 @@ function lineasTexto(lineas) {
 // HTML interior de la etiqueta (compartido por la vista previa y la impresión)
 export function cuerpoEtiqueta(pedido, lineas, rem) {
   const cliente = pedido.cliente || {};
+  const datosRemitente = { ...REMITENTE_FIJO, ...(rem || {}) };
   const remitenteLineas = [...new Set([
-    rem.nombre,
-    rem.direccion,
-    [rem.telefono, rem.email].filter(Boolean).join(' · '),
+    datosRemitente.nombre,
+    datosRemitente.direccion,
+    [datosRemitente.telefono, datosRemitente.email].filter(Boolean).join(' · '),
   ].filter(Boolean).map((linea) => linea.trim()))];
 
   return `
