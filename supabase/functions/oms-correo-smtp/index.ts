@@ -78,7 +78,9 @@ Deno.serve(async (request: Request) => {
   const host = String(smtp.host || '').trim();
   const puerto = Number(smtp.puerto) || 587;
   const usuario = String(smtp.usuario || '').trim();
-  const contrasena = String(smtp.contraseña || '').trim();
+  // El panel guarda la clave como «contrasena» (el backend antiguo usaba
+  // «contraseña»): aceptamos ambas grafías
+  const contrasena = String(smtp.contrasena ?? smtp.contraseña ?? '').trim();
   const desde = String(smtp.desde || '').trim();
   if (!activo || !host || !usuario || !contrasena || !desde) {
     return respuesta({
