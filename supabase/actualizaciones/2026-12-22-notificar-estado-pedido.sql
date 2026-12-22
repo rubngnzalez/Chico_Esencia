@@ -504,3 +504,27 @@ end $$;
 --  Â· La proforma pagada del socio usa Â«estadoPagadoProformaÂ» y ya NO necesita
 --    la llamada Â«notificar-proformaÂ» del panel (retirada).
 -- ============================================================================
+
+-- --- 8 · FIX extra (23-12-2026): oms_reemplazar_variables ambigua ----------
+--     El FOR de plpgsql choca con la variable «clave» (42702 ambiguous) y el
+--     procesador fallaba SIEMPRE al aplicar plantillas: los correos quedaban
+--     pendientes. Cualificamos las columnas del SELECT para evitarlo.
+
+create or replace function public.oms_reemplazar_variables(plantilla text, variables jsonb)
+returns text
+language plpgsql
+stable
+as $fix$
+declare
+  texto text := coalesce(plantilla, '');
+  clave text;
+  valor text;
+begin
+  for clave, valor in
+    select t.clave, t.valor from jsonb_each_text(variables) as t(clave, valor)
+  loop
+    texto := replace(texto, '{{' || clave || '}}', coalesce(valor, ''));
+  end loop;
+  return texto;
+end;
+$fix$;

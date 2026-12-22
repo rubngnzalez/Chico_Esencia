@@ -51,3 +51,7 @@ entrypoint = "functions/oms-distrib-pedido/index.ts"
 
 [functions.oms-cliente-acceso]
 entrypoint = "functions/oms-cliente-acceso/index.ts"
+
+[functions.oms-correo-smtp]
+verify_jwt = false
+
