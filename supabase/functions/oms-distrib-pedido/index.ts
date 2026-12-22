@@ -6,7 +6,9 @@
 //
 // El pago se marca desde el panel (Pedidos → estado «pagado»): el trigger
 // existente descuenta el stock y asigna el número público; el guard de
-// seguimientos evita los correos post-venta de clientes para este canal.
+// seguimientos evita el post-venta de clientes (cuidado/opinión) para este
+// canal, pero SÍ le envía al socio el correo del estado («Transferencia
+// recibida: proforma en preparación», migración 2026-12-22).
 //
 // Despliegue: npx supabase functions deploy oms-distrib-pedido
 

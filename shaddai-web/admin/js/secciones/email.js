@@ -2,17 +2,23 @@
 // Seguimiento post-venta. Sin la Edge Function «enviar-campana» (o sin
 // RESEND_API_KEY), los envíos quedan «pendientes»: la campaña se marca y los
 // correos van a la tabla outbox, descargables como .eml desde aquí.
-// El seguimiento post-venta lo programa el trigger de oms_seguimientos y lo
-// procesa la función oms_procesar_seguimientos (cron horario o botón).
+// El correo del estado del pedido lo programa el trigger de oms_seguimientos
+// y se envía al momento tras el cambio de estado (oms_procesar_seguimientos,
+// trigger AFTER + cron horario y botón como red de seguridad); el post-venta
+// diferido (consejos/opinión) sale con el cron o con el botón.
 import { sb, asegurar, invocarFuncion, mensajeError } from '../bd.js';
 import {
   escapar, fechaHora, toast, confirmar, abrirModal, abrirVistaPrevia, badgeEstado, etiquetaVacia, descargarEml,
 } from '../api.js';
 
 const TIPOS_SEGUIMIENTO = {
+  pendiente: 'Estado pendiente',
+  pagado: 'Pago confirmado',
   envio: 'En camino',
+  entregado: 'Entregado',
   cuidado: 'Consejos de uso',
   opinion: 'Petición de opinión',
+  cancelado: 'Pedido cancelado',
 };
 
 export default async function (contenedor, contexto) {
@@ -224,11 +230,13 @@ async function pintarSeguimientos(zona) {
 
   zona.innerHTML = `
     <div class="aviso-smtp">
-      <p><strong>Correos post-venta automáticos.</strong> Se programan al cambiar el estado de un pedido en
-      <em>Pedidos</em>: «En camino» programa el aviso de envío (con el enlace de seguimiento) y «Entregado» los
-      de consejos de uso y de opinión, a los días configurados en <em>Ajustes → Emails automáticos</em>.
-      Se envían solos cada hora (cron de Supabase) o al pulsar «Procesar pendientes ahora»; sin envío real
-      quedan en la <em>Bandeja de salida</em> como .eml.</p>
+      <p><strong>Correos automáticos del pedido.</strong> Se programan al cambiar el estado de un pedido en
+      <em>Pedidos</em> y salen AL MOMENTO al email del cliente o socio: «Pendiente», «Pago confirmado»
+      (transferencias y proformas; los pagos Redsys ya avisan con la confirmación de compra), «En camino»
+      (con el enlace de seguimiento), «Entregado» y «Cancelado»; al entregar se programan además los de
+      consejos de uso y de opinión a los días configurados en <em>Ajustes → Emails automáticos</em>.
+      El envío real necesita la clave de Resend en vault (<code>resend_api_key</code>); sin ella quedan en la
+      <em>Bandeja de salida</em> como .eml. El cron horario y este botón son la red de seguridad.</p>
     </div>
     <div class="barra-herramientas">
       <p class="texto-suave">${plural(filas.length, 'correo')} programado${filas.length === 1 ? '' : 's'} · ${plural(pendientes.length, 'pendiente')}.</p>

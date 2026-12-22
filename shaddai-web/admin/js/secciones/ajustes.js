@@ -32,10 +32,54 @@ const PAIS_ZONAS_DEFECTO = {
   resto: ['Estados Unidos', 'Otro país'],
 };
 
-// Textos por defecto de los correos de seguimiento post-venta: se muestran
-// rellenos en el formulario (editables) y la base de datos usa los suyos
+// Textos por defecto de los correos automáticos: se muestran rellenos en el
+// formulario (editables) y la base de datos usa los suyos
 // (oms_plantilla_seguimiento_defecto) si el ajuste se guarda vacío.
 const PLANTILLAS_DEFECTO = {
+  estadoPendiente: {
+    asunto: 'Tu pedido {{pedido}} quedó registrado — SHADDAI · Esencia de Umbral',
+    html: `<p>Hola, {{nombre}}:</p>
+<p>Tu pedido <strong>{{pedido}}</strong> figura ahora como <strong>pendiente</strong> a la espera del pago o de su confirmación.</p>
+<p>Detalle del pedido:</p>
+{{articulos}}
+<p style="margin:12px 0 0;font-size:1.05rem;"><strong>Total:</strong> {{total}}</p>
+<p>En cuanto se confirme el pago te escribimos de nuevo con el siguiente paso.</p>
+<p>Un saludo,<br>SHADDAI · Esencia de Umbral</p>`,
+  },
+  estadoPagado: {
+    asunto: 'Pago confirmado: {{pedido}} está en preparación — SHADDAI · Esencia de Umbral',
+    html: `<p>Hola, {{nombre}}:</p>
+<p>Hemos recibido el pago de tu pedido <strong>{{pedido}}</strong>: ya está en preparación y te avisaremos en cuanto salga de nuestras manos.</p>
+<p>Detalle del pedido:</p>
+{{articulos}}
+<p style="margin:12px 0 0;font-size:1.05rem;"><strong>Total:</strong> {{total}}</p>
+<p>Gracias por confiar en SHADDAI · Esencia de Umbral.</p>`,
+  },
+  estadoPagadoProforma: {
+    asunto: 'Transferencia recibida: {{pedido}} en preparación — SHADDAI',
+    html: `<p>Hola, {{nombre}}:</p>
+<p>Hemos recibido el importe de tu pedido <strong>{{pedido}}</strong> por transferencia. Ya está en preparación y te avisaremos cuando salga.</p>
+<p>Detalle del pedido:</p>
+{{articulos}}
+<p style="margin:12px 0 0;font-size:1.05rem;"><strong>Total:</strong> {{total}}</p>
+<p>Gracias por confiar en SHADDAI · Esencia de Umbral.</p>`,
+  },
+  estadoEntregado: {
+    asunto: 'Tu pedido {{pedido}} ha sido entregado — SHADDAI · Esencia de Umbral',
+    html: `<p>Hola, {{nombre}}:</p>
+<p>Tu pedido <strong>{{pedido}}</strong> figura como <strong>entregado</strong>. Esperamos que la llegada haya ido sobre ruedas y que el momento de abrirlo haya estado a la altura.</p>
+<p>Si algo no ha llegado como debía o tienes cualquier duda, responde a este correo y lo resolvemos enseguida.</p>
+<p>Inhala el origen, exhala tu esencia.</p>
+<p>Un abrazo,<br>SHADDAI · Esencia de Umbral</p>`,
+  },
+  estadoCancelado: {
+    asunto: 'Tu pedido {{pedido}} ha sido cancelado — SHADDAI · Esencia de Umbral',
+    html: `<p>Hola, {{nombre}}:</p>
+<p>Tu pedido <strong>{{pedido}}</strong> ha quedado <strong>cancelado</strong> y no se enviará.</p>
+<p>Si la cancelación no la esperabas, o quieres volver a hacer el pedido o cambiar cualquier dato, responde a este correo y lo retomamos contigo enseguida.</p>
+<p>Si habías pagado por transferencia, te devolveremos el importe lo antes posible.</p>
+<p>Gracias por tu tiempo,<br>SHADDAI · Esencia de Umbral</p>`,
+  },
   seguimientoEnvio: {
     asunto: 'Tu pedido {{pedido}} ya va en camino 📦',
     html: `<p>Hola, {{nombre}}:</p>
@@ -531,18 +575,24 @@ function pintarEmails(zona, datos) {
   zona.innerHTML = `
     <form class="formulario ajustes-formulario">
       <div class="ayuda-seccion">
-        <p><strong>Journey post-venta de 4 correos.</strong> Los dos primeros se envían cuando la función
-        <code>redsys-notificacion</code> confirma un pago autorizado. Los de seguimiento se programan al cambiar
-        el estado del pedido: «En camino» dispara el mensaje 2 y «Entregado» programa los mensajes 3 y 4 a los
-        días indicados abajo (se procesan cada hora con el cron de Supabase o desde
-        <em>Email marketing → Seguimiento post-venta</em>). Variables disponibles:
+        <p><strong>Correos automáticos del pedido.</strong> Los de estado se envían AL MOMENTO de cambiar el estado
+        en Pedidos, al email del cliente (o del socio, en pedidos de distribuidor): «Pendiente», «Pago confirmado»
+        (transferencias, proformas y contrarrembolso; los pagos Redsys ya avisan con la confirmación de compra),
+        «En camino» y «Entregado» — este último además programa los post-venta a los días indicados abajo
+        (solo clientes web). «Cancelado» avisa de la cancelación. El envío real necesita la clave de Resend en
+        vault (<code>resend_api_key</code>); sin ella los correos quedan en <em>Correo → Bandeja de salida</em> (.eml).
+        Variables disponibles:
         <code>{{nombre}}</code> <code>{{pedido}}</code> <code>{{total}}</code> <code>{{articulos}}</code>
         <code>{{plazo}}</code> <code>{{seguimientoUrl}}</code> y <code>{{bloqueSeguimiento}}</code>
-        (botón «Seguir mi envío» con el enlace, o texto alternativo si no hay enlace).
-        Sin funciones desplegadas ni cron, los correos quedan pendientes en la bandeja de salida.</p>
+        (botón «Seguir mi envío» con el enlace, o texto alternativo si no hay enlace).</p>
       </div>
-      ${plantilla('confirmacionCompra', 'Mensaje 1 · Confirmación de compra (al confirmarse el pago)')}
-      ${plantilla('agradecimiento', 'Mensaje 1b · Agradecimiento (llega con la confirmación del pago)')}
+      ${plantilla('confirmacionCompra', 'Pago Redsys · Confirmación de compra (al autorizarse el pago)')}
+      ${plantilla('agradecimiento', 'Pago Redsys · Agradecimiento (llega con la confirmación)')}
+      ${plantilla('estadoPendiente', 'Estado «Pendiente» (al quedar el pedido pendiente)')}
+      ${plantilla('estadoPagado', 'Estado «Pagado» · Pago confirmado (transferencias y contrarrembolso)')}
+      ${plantilla('estadoPagadoProforma', 'Estado «Pagado» · Proforma de socio pagada (transferencia del distribuidor)')}
+      ${plantilla('estadoEntregado', 'Estado «Entregado» (al confirmar la entrega)')}
+      ${plantilla('estadoCancelado', 'Estado «Cancelado» (al cancelar el pedido)')}
       <div class="formulario-grid">
         <div>
           <label>Días tras la entrega → correo de consejos (3-5 recomendado)</label>
@@ -553,9 +603,9 @@ function pintarEmails(zona, datos) {
           <input name="seguimiento.diasOpinion" type="number" min="0" max="60" value="${escapar(diasSeguimiento.diasOpinion ?? 12)}">
         </div>
       </div>
-      ${plantilla('seguimientoEnvio', 'Mensaje 2 · En camino (al pasar el pedido a «En camino»)')}
-      ${plantilla('seguimientoCuidado', 'Mensaje 3 · Consejos de uso (días después de la entrega)')}
-      ${plantilla('seguimientoOpinion', 'Mensaje 4 · Petición de opinión (días después de la entrega)')}
+      ${plantilla('seguimientoEnvio', 'Post-venta · En camino (al pasar el pedido a «En camino»)')}
+      ${plantilla('seguimientoCuidado', 'Post-venta · Consejos de uso (días después de la entrega)')}
+      ${plantilla('seguimientoOpinion', 'Post-venta · Petición de opinión (días después de la entrega)')}
       <div class="barra-herramientas sin-borde">
         <button type="button" class="boton boton-fantasma" data-vista-previa>Vista previa</button>
         <button type="button" class="boton boton-fantasma" data-vista-previa-seguimiento>Vista previa del seguimiento</button>
@@ -581,6 +631,11 @@ function pintarEmails(zona, datos) {
       await guardarSeccion('emails_automaticos', {
         confirmacionCompra: construir('confirmacionCompra'),
         agradecimiento: construir('agradecimiento'),
+        estadoPendiente: construir('estadoPendiente'),
+        estadoPagado: construir('estadoPagado'),
+        estadoPagadoProforma: construir('estadoPagadoProforma'),
+        estadoEntregado: construir('estadoEntregado'),
+        estadoCancelado: construir('estadoCancelado'),
         seguimiento: {
           diasCuidado: Number.parseInt(formulario.elements['seguimiento.diasCuidado'].value, 10) || 4,
           diasOpinion: Number.parseInt(formulario.elements['seguimiento.diasOpinion'].value, 10) || 12,

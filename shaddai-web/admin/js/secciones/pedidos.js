@@ -8,18 +8,27 @@
 // al quedar el pedido «pagado» y lo devuelve si se cancela un pedido ya
 // pagado; el detalle muestra cada movimiento («Stock sincronizado») y la
 // sección Productos refleja el stock resultante.
-// Al pasar a «enviado» se pide enlace/plazo de seguimiento y al pasar a
-// «entregado» se confirman los correos post-venta (trigger oms_seguimientos).
-import { sb, asegurar, mensajeError, invocarFuncion } from '../bd.js';
+// Al cambiar el estado, la base de datos programa el correo del estado al
+// email del cliente (o del socio, en pedidos de distribuidor) y lo envía al
+// momento: pendiente, pagado (transferencias/proformas; los pagos Redsys ya
+// avisan con la confirmación de compra), «En camino» al pasar a «enviado»
+// (con enlace y plazo de seguimiento) y «entregado» confirma la entrega y
+// programa los correos post-venta (solo clientes web). Sin clave de Resend
+// en vault quedan en Correo → Bandeja de salida (.eml).
+import { sb, asegurar, mensajeError } from '../bd.js';
 import { escapar, euro, fechaHora, toast, abrirModal, confirmar, badgeEstado, etiquetaVacia, descargarEml } from '../api.js';
 import { imprimirEtiqueta, remitenteActual } from './etiquetas.js';
 
 const ESTADOS = ['pendiente', 'pagado', 'enviado', 'entregado', 'cancelado'];
 
 const ETIQUETAS_SEGUIMIENTO = {
+  pendiente: 'Estado pendiente',
+  pagado: 'Pago confirmado',
   envio: 'En camino',
+  entregado: 'Entregado',
   cuidado: 'Consejos de uso',
   opinion: 'Petición de opinión',
+  cancelado: 'Pedido cancelado',
 };
 
 // Número que ve el equipo y el cliente: el de lote (SHAD01-00001) cuando el
@@ -156,6 +165,8 @@ export default async function (contenedor, contexto) {
   // Guarda el estado (y las columnas de seguimiento que lleguen) y avisa.
   // El stock se sincroniza solo en la base de datos (trigger oms_stock_de_pedido):
   // aquí solo lo comunicamos para que se sepa que Productos ya lo refleja.
+  // El correo del estado lo gestiona la base de datos (oms_seguimientos):
+  // se programa y se envía al momento al email del cliente o socio.
   async function guardarEstado(pedido, estado, camposExtra = {}) {
     const estadoPrevio = pedido.estado;
     const error = (await sb().from('oms_pedidos').update({ estado, ...camposExtra }).eq('id', pedido.id)).error;
@@ -167,21 +178,7 @@ export default async function (contenedor, contexto) {
         : estado === 'cancelado' && ['pagado', 'enviado', 'entregado'].includes(estadoPrevio)
           ? ' Stock devuelto automáticamente.'
           : '';
-    toast(`Pedido ${numeroDe(pedido)}: estado «${estado}».${notaStock}`);
-
-    // Proforma de distribuidor pagada: correo «Transferencia recibida» (opcional;
-    // si la función no responde, el estado ya quedó guardado y se puede reintentar).
-    if (
-      estado === 'pagado' && estadoPrevio !== 'pagado' &&
-      pedido.canal === 'distribuidor' && pedido.metodo === 'transferencia'
-    ) {
-      try {
-        const respuesta = await invocarFuncion('oms-distrib-gestion', { accion: 'notificar-proforma', pedidoId: pedido.id });
-        toast(respuesta?.mensaje || 'Correo de transferencia recibida gestionado.');
-      } catch (errorNotificacion) {
-        toast(`El pedido está pagado, pero no se pudo enviar el correo al distribuidor: ${errorNotificacion.message}`, 'error');
-      }
-    }
+    toast(`Pedido ${numeroDe(pedido)}: estado «${estado}».${notaStock} El cliente recibirá el correo del estado.`);
   }
 
   // Estado «enviado»: pide enlace de seguimiento y plazo antes de guardar
@@ -276,9 +273,17 @@ export default async function (contenedor, contexto) {
         const productos = (await asegurar(
           sb().from('oms_productos').select('id, nombre, codigo, precio, precio_oferta, stock').order('nombre')
         )) || [];
-        abrirNuevoPedido(productos, cargar);
+        // Agenda de clientes (migración 2026-12-22-clientes-ficha.sql): si la
+        // tabla aún no existe, el formulario sigue funcionando tecleando a mano.
+        let clientesAgenda = [];
+        try {
+          clientesAgenda = (await asegurar(
+            sb().from('oms_clientes').select('*').eq('activo', true).order('nombre')
+          )) || [];
+        } catch {}
+        abrirNuevoPedido(productos, cargar, clientesAgenda);
       } catch (error) {
-        toast(`No se pudieron cargar los productos: ${error.message}`, 'error');
+        toast(`No se pudieron cargar los datos: ${error.message}`, 'error');
       }
     });
   }
@@ -414,15 +419,30 @@ function abrirDetalle(pedido, lineas, correos = [], seguimientos = [], esAdmin =
 // (pendiente → pagado → enviado → entregado) para que la base de datos le
 // asigne el número de lote (oms_numerar_pedido) y sincronice el stock
 // (oms_stock_de_pedido), que solo actúan en las transiciones de estado.
-function abrirNuevoPedido(productos, alGuardar) {
+// Cliente: se puede elegir una ficha de la agenda (oms_clientes) y los datos
+// se rellenan solos, o teclear uno nuevo a mano; en ese caso se ofrece
+// guardarlo en la agenda para la próxima vez (los pedidos guardan su copia).
+function abrirNuevoPedido(productos, alGuardar, clientesAgenda = []) {
   const opciones = productos.map((p) => {
     const precio = Number(p.precio_oferta) > 0 ? Number(p.precio_oferta) : Number(p.precio || 0);
     return `<option value="${escapar(p.id)}" data-nombre="${escapar(p.nombre)}" data-codigo="${escapar(p.codigo || '')}" data-precio="${precio}">${escapar(p.nombre)}${p.codigo ? ` · ${escapar(p.codigo)}` : ''}${Number(p.stock) > 0 ? ` · stock ${p.stock}` : ' · agotado'}</option>`;
   }).join('');
 
+  const opcionesClientes = clientesAgenda.map((c) => {
+    const etiqueta = [c.nombre, c.apellidos].filter(Boolean).join(' ') || c.email || '(sin nombre)';
+    const detalle = c.email ? ` · ${c.email}` : '';
+    return `<option value="${escapar(c.id)}" data-cliente='${escapar(JSON.stringify(c))}'>${escapar(etiqueta)}${escapar(detalle)}</option>`;
+  }).join('');
+
   const modal = abrirModal('Nuevo pedido manual', `
     <form class="formulario" data-formulario>
       <h3 class="detalle-subtitulo">Cliente</h3>
+      ${clientesAgenda.length ? `
+      <label>Cliente guardado</label>
+      <select name="clienteGuardado" data-cliente-guardado>
+        <option value="">— Teclear un cliente nuevo (y guardar en la agenda si quieres) —</option>
+        ${opcionesClientes}
+      </select>` : ''}
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:.6rem;">
         <div><label>Nombre *</label><input name="nombre" required></div>
         <div><label>Apellidos</label><input name="apellidos"></div>
@@ -434,6 +454,7 @@ function abrirNuevoPedido(productos, alGuardar) {
         <div><label>Provincia</label><input name="provincia"></div>
         <div><label>País</label><input name="pais" value="España"></div>
       </div>
+      <label class="interruptor"><input type="checkbox" name="guardarEnAgenda" checked><span class="interruptor-pista"></span> Guardar este cliente en la agenda (si no vino de ella)</label>
       <h3 class="detalle-subtitulo">Líneas</h3>
       <div data-lineas></div>
       <button type="button" class="boton boton-fantasma boton-pequeno" data-anadir>+ Añadir línea</button>
@@ -458,7 +479,7 @@ function abrirNuevoPedido(productos, alGuardar) {
         </div>
       </div>
       <p class="totales-pedido">Subtotal: <strong data-subtotal>${euro(0)}</strong> · Total: <strong data-total>${euro(0)}</strong></p>
-      <p class="texto-suave">Si eliges «pagado», «enviado» o «entregado», el pedido recorre el mismo camino que un pago web: la base de datos le asigna el número de lote y descuenta el stock.</p>
+      <p class="texto-suave">Si eliges «pagado», «enviado» o «entregado», el pedido recorre el mismo camino que un pago web: la base de datos le asigna el número de lote, descuenta el stock y avisa al cliente por correo según el estado.</p>
       <div class="modal-acciones">
         <button type="button" class="boton boton-fantasma" data-cancelar>Cancelar</button>
         <button type="submit" class="boton boton-primario">Crear pedido</button>
@@ -467,6 +488,30 @@ function abrirNuevoPedido(productos, alGuardar) {
 
   const cuerpo = modal.cuerpo;
   const zonaLineas = cuerpo.querySelector('[data-lineas]');
+
+  // Al elegir una ficha de la agenda se rellenan los datos del cliente
+  const selectorCliente = cuerpo.querySelector('[data-cliente-guardado]');
+  if (selectorCliente) {
+    selectorCliente.addEventListener('change', () => {
+      const opcion = selectorCliente.selectedOptions[0];
+      const chequearAgenda = cuerpo.querySelector('input[name="guardarEnAgenda"]');
+      if (!opcion || !opcion.value) {
+        if (chequearAgenda) chequearAgenda.closest('label').hidden = false;
+        return;
+      }
+      if (chequearAgenda) chequearAgenda.closest('label').hidden = true;
+      const ficha = JSON.parse(opcion.dataset.cliente);
+      cuerpo.querySelector('input[name="nombre"]').value = ficha.nombre || '';
+      cuerpo.querySelector('input[name="apellidos"]').value = ficha.apellidos || '';
+      cuerpo.querySelector('input[name="email"]').value = ficha.email || '';
+      cuerpo.querySelector('input[name="telefono"]').value = ficha.telefono || '';
+      cuerpo.querySelector('input[name="direccion"]').value = ficha.direccion || '';
+      cuerpo.querySelector('input[name="cp"]').value = ficha.cp || '';
+      cuerpo.querySelector('input[name="poblacion"]').value = ficha.poblacion || '';
+      cuerpo.querySelector('input[name="provincia"]').value = ficha.provincia || '';
+      cuerpo.querySelector('input[name="pais"]').value = ficha.pais || 'España';
+    });
+  }
 
   function anadirLinea() {
     const fila = document.createElement('div');
@@ -585,6 +630,33 @@ function abrirNuevoPedido(productos, alGuardar) {
       const errorLineas = (await sb().from('oms_pedidos_lineas')
         .insert(lineas.map((l) => ({ ...l, pedido: pedidoCreado.id })))).error;
       if (errorLineas) throw new Error(mensajeError(errorLineas));
+
+      // Cliente tecleado a mano: se guarda en la agenda para la próxima vez
+      // (si vino de una ficha, el selector lo indica y no se duplica)
+      const vinoDeAgenda = Boolean(selectorCliente && selectorCliente.value);
+      const guardarEnAgenda = Boolean(campos.guardarEnAgenda && campos.guardarEnAgenda.checked);
+      if (!vinoDeAgenda && guardarEnAgenda && (campos.email.value.trim() || campos.nombre.value.trim())) {
+        try {
+          const errorAgenda = (await sb().from('oms_clientes').insert({
+            nombre: campos.nombre.value.trim(),
+            apellidos: campos.apellidos.value.trim(),
+            email: campos.email.value.trim().toLowerCase(),
+            telefono: campos.telefono.value.trim(),
+            direccion: campos.direccion.value.trim(),
+            cp: campos.cp.value.trim(),
+            poblacion: campos.poblacion.value.trim(),
+            provincia: campos.provincia.value.trim(),
+            pais: campos.pais.value.trim() || 'España',
+          })).error;
+          if (errorAgenda) throw new Error(mensajeError(errorAgenda));
+          toast('Cliente añadido también a la agenda.');
+        } catch (errorAgenda) {
+          // Duplicado u otro fallo de agenda: no bloquea la creación del pedido
+          toast(errorAgenda.message.includes('duplicate') || errorAgenda.message.includes('unique')
+            ? 'Ya había una ficha con ese email en la agenda.'
+            : `No se pudo guardar en la agenda: ${errorAgenda.message}`, 'error');
+        }
+      }
 
       const estadoDeseado = campos.estado.value;
       const camino = {
