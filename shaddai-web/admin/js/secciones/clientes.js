@@ -47,6 +47,28 @@ export default async function (contenedor) {
     return [cliente.nombre, cliente.apellidos].filter(Boolean).join(' ') || '(sin nombre)';
   }
 
+  // Icono (avatar) del cliente en la lista: iniciales con un color fijo por
+  // email/nombre, para reconocer a cada cliente de un vistazo en la tabla.
+  const COLORES_AVATAR = ['#16261b', '#4a5d50', '#8a6d3b', '#6b7a6e', '#3e5c76', '#7d5a3c', '#556b2f', '#6e4b3a'];
+  function inicialesDe(cliente) {
+    const palabras = String(cliente.nombre || '').trim().split(/\s+/).filter(Boolean);
+    if (palabras.length) {
+      const iniciales = palabras.slice(0, 2).map((p) => p[0].toUpperCase()).join('');
+      if (iniciales) return iniciales;
+    }
+    const email = String(cliente.email || '').trim();
+    return email ? email.slice(0, 2).toUpperCase() : '?';
+  }
+  function colorDe(cliente) {
+    const base = String(cliente.email || cliente.nombre || cliente.id || '');
+    let suma = 0;
+    for (let i = 0; i < base.length; i++) suma = (suma * 31 + base.charCodeAt(i)) >>> 0;
+    return COLORES_AVATAR[suma % COLORES_AVATAR.length];
+  }
+  function avatarCliente(cliente) {
+    return `<span aria-hidden="true" style="display:inline-flex;align-items:center;justify-content:center;flex:none;width:34px;height:34px;border-radius:50%;background:${colorDe(cliente)};color:#f3eee2;font-size:.72rem;font-weight:600;letter-spacing:.03em;">${escapar(inicialesDe(cliente))}</span>`;
+  }
+
   function pintar() {
     const lista = clientes.filter(visible);
     contador.textContent = `${lista.length} de ${clientes.length} clientes`;
@@ -62,7 +84,7 @@ export default async function (contenedor) {
         <tbody>
           ${lista.map((c) => `
           <tr data-id="${escapar(c.id)}">
-            <td><strong>${escapar(nombreCompleto(c))}</strong>${c.notas ? `<br><span class="texto-suave">${escapar(c.notas)}</span>` : ''}</td>
+            <td><div style="display:flex;align-items:center;gap:.55rem;">${avatarCliente(c)}<div><strong>${escapar(nombreCompleto(c))}</strong>${c.notas ? `<br><span class="texto-suave">${escapar(c.notas)}</span>` : ''}</div></div></td>
             <td class="texto-suave">${escapar(c.email || '—')}</td>
             <td class="texto-suave">${escapar(c.telefono || '—')}</td>
             <td class="texto-suave">${escapar([c.cp, c.poblacion].filter(Boolean).join(' ') || '—')}</td>
