@@ -414,7 +414,7 @@
         </div>
       </div>
       <div class="zt-panel" id="zt-panel-dossier" hidden>
-        <p class="zt-panel-nota">Información extensa reservada para el canal distribuidor:</p>
+        <p class="zt-panel-nota">Información extensa exclusiva del canal distribuidor:</p>
         <div class="zt-panel-cuerpo">
           ${producto.descripcionDistribuidor
             ? `<div class="zt-dossier">${producto.descripcionDistribuidor}</div>`

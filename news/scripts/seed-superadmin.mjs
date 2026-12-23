@@ -14,7 +14,7 @@ const env = Object.fromEntries(
 const URL_BASE = env.SUPABASE_URL
 const SERVICE = env.SUPABASE_SERVICE_KEY
 const EMAIL = 'superadmin@omshaddai.com'
-const PASSWORD = 'Lince2024**'
+const PASSWORD = 'shaddai2026'
 
 if (!URL_BASE || !SERVICE) {
   console.error('Faltan SUPABASE_URL o SUPABASE_SERVICE_KEY en news/.env')

@@ -54,5 +54,4 @@ Secretos necesarios en el proyecto: `GLM_API_KEY`, `META_PAGE_TOKEN`, `META_PAGE
 
 ## Primer acceso
 
-Superadmin provisional: `superadmin@omshaddai.com` / `Lince2024**`
-(cambiarla tras el primer login desde el panel).
+Superadmin provisional: `superadmin@omshaddai.com` / `shaddai2026`

@@ -284,6 +284,12 @@ const DATOS_TIENDA = [
     const inversa = datos ? datos.inversa : indice % 2 === 1;
     const medidas = vertical ? 'width="900" height="1125"' : 'width="800" height="600"';
     const codigoCarrito = String(producto.codigo || producto.slug || producto.id || "");
+    // Nota del Perfume Sólido: la remesa llega en días y los pedidos salen al recibirla
+    const notaBalsamo = ["balsamo-solido", "balsamo-solido-natural-12-g", "perfume-solido"].includes(
+      codigoCarrito.toLowerCase()
+    )
+      ? " La remesa del Perfume Sólido ya está en camino al taller: los pedidos salen hacia ti en cuanto la recibamos."
+      : "";
     // Disponibilidad por destino (el panel la define en Ajustes → Envío)
     const zonasProducto =
       typeof zonasDeProducto === "function" ? zonasDeProducto(codigoCarrito) : null;
@@ -304,7 +310,7 @@ const DATOS_TIENDA = [
       `<p class="texto-grande">${CONEXION.escapar(producto.descripcion || producto.historia || "")}</p>` +
       `<p class="compra-precio">${precioHtml(producto)}</p>` +
       botonHtml(producto) +
-      `<p class="compra-nota">Por orden de solicitud.${notaZonas} Tu pedido incluye una mini muestra para descubrir la esencia sin romper el precinto. Por motivos de higiene, no se aceptan devoluciones una vez abierto el precinto de garantía: consulta la <a href="devoluciones.html">Política de Devoluciones</a> y la <a href="politica.html">Política de Envío Consciente</a>.</p>` +
+      `<p class="compra-nota">Por orden de solicitud.${notaBalsamo}${notaZonas} Tu pedido incluye una mini muestra para descubrir la esencia sin romper el precinto. Por motivos de higiene, no se aceptan devoluciones una vez abierto el precinto de garantía: consulta la <a href="devoluciones.html">Política de Devoluciones</a> y la <a href="politica.html">Política de Envío Consciente</a>.</p>` +
       `</div>` +
       `</div>`;
     seccion.dataset.productoTienda = codigoCarrito;

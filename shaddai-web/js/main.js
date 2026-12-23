@@ -555,7 +555,7 @@ if (botonPagar && pagoPanel) {
     window.location.href = `mailto:${CONFIG_PAGO.email}?subject=${encodeURIComponent(asunto)}&body=${encodeURIComponent(cuerpo)}`;
 
     if (avisoPago) {
-      avisoPago.textContent = "Se abre tu correo con el pedido listo para enviar: tu reserva queda registrada al recibirlo.";
+      avisoPago.textContent = "Se abre tu correo con el pedido listo para enviar: tu solicitud queda registrada al recibirlo.";
     }
   });
 }
@@ -567,7 +567,7 @@ if (document.body.dataset.pagina === "carrito") {
   pintarCarrito(articulosIniciales);
 }
 
-// En contacto: arrastrar el resumen del carrito al mensaje de reserva
+// En contacto: arrastrar el resumen del carrito al mensaje de contacto
 if (document.body.dataset.pagina === "contacto") {
   const mensaje = document.querySelector("#mensaje");
   const articulos = leerCarrito();
@@ -577,7 +577,7 @@ if (document.body.dataset.pagina === "contacto") {
         `- ${articulo.cantidad} × ${articulo.nombre} (${formatearPrecio(articulo.precio * articulo.cantidad)})`
     );
     const total = articulos.reduce((suma, articulo) => suma + articulo.precio * articulo.cantidad, 0);
-    mensaje.value = `Reserva desde el carrito:\n${lineas.join("\n")}\nTotal estimado: ${formatearPrecio(total)}\n\n`;
+    mensaje.value = `Pedido desde el carrito:\n${lineas.join("\n")}\nTotal estimado: ${formatearPrecio(total)}\n\n`;
   }
 }
 
