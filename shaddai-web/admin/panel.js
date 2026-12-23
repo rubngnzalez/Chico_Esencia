@@ -25,7 +25,7 @@ const SOLO_GESTION = ['admin', 'editor'];
 
 // Cache-busting de las secciones: SUBE esta versión al cambiar cualquier
 // fichero de js/secciones/ para que el navegador no sirva el módulo viejo.
-const VERSION_SECCIONES = '2026-12-22f';
+const VERSION_SECCIONES = '2026-12-23a';
 
 const SECCIONES = {
   panel: { titulo: 'Panel', mod: './js/secciones/panel.js', roles: TODOS },
@@ -38,6 +38,7 @@ const SECCIONES = {
   email: { titulo: 'Email marketing', mod: './js/secciones/email.js', roles: SOLO_GESTION },
   bandeja: { titulo: 'Bandeja de entrada', mod: './js/secciones/bandeja.js', roles: TODOS },
   pedidos: { titulo: 'Pedidos', mod: './js/secciones/pedidos.js', roles: TODOS },
+  facturas: { titulo: 'Facturas', mod: './js/secciones/facturas.js', roles: SOLO_GESTION },
   distribuidores: { titulo: 'Distribuidores', mod: './js/secciones/distribuidores.js?v=2026-11-27a', roles: SOLO_GESTION },
   estadisticas: { titulo: 'Estadísticas', mod: './js/secciones/estadisticas.js', roles: TODOS },
   etiquetas: { titulo: 'Etiquetas de envío', mod: './js/secciones/etiquetas.js', roles: TODOS },

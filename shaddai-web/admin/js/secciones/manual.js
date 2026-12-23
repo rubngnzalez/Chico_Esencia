@@ -259,6 +259,38 @@ const SECCIONES_MANUAL = [
       <p>La instalación completa de un proyecto nuevo está documentada paso a paso en
       <code>supabase/LEEME-INSTALACION.md</code> (esquema idempotente: ejecutar una vez en el SQL Editor).</p>`,
   },
+  {
+    id: 'facturas', titulo: '15 · Facturas',
+    contenido: `
+      <p>El panel emite <strong>facturas A4 oficiales</strong> (imprimibles y guardables como PDF) sobre cualquier
+      pedido. Todo vive en la sección <em>Facturas</em> y en el botón <em>«Generar factura»</em> del detalle de
+      cada pedido (solo administración).</p>
+      <h3>Antes de emitir: Ajustes → Facturación</h3>
+      <p>Rellena <strong>tus datos de facturación</strong> una sola vez: nombre fiscal / razón social, NIF,
+      dirección fiscal y contacto; los <strong>impuestos por defecto</strong> (IVA % y, si te hace falta,
+      retención de IRPF %); el <strong>logotipo</strong> del encabezado (por defecto, el de la web);
+      un prefijo opcional para sugerir números («2026/», «FAC-»…) y el texto legal del pie.</p>
+      <h3>Emitir una factura</h3>
+      <ol>
+        <li>Desde <em>Pedidos → Ver → Generar factura</em>, o desde <em>Facturas → + Nueva factura</em>
+        (elige el pedido de la lista: los ya facturados y los cancelados no aparecen).</li>
+        <li><strong>Teclea el número de factura</strong> de tu serie oficial (p. ej. <code>2026/001</code>).
+        No puede repetirse: la base de datos lo impide. Si el anterior sigue tu serie, el panel sugiere el
+        siguiente, pero tú mandas.</li>
+        <li>Revisa fecha, IVA e IRPF (vienen de Ajustes y se pueden ajustar en cada factura) y marca si los
+        precios ya incluyen IVA (venta a particular: el total no cambia y la base se despeja) o no (el IVA se
+        suma al total).</li>
+        <li>«Emitir e imprimir»: se guarda la factura y se abre lista para imprimir o guardar como PDF.</li>
+      </ol>
+      <h3>Gestión</h3>
+      <p>Cada factura guarda una <strong>copia fija</strong> de sus datos (cliente, emisor, líneas, impuestos):
+      reimprimir años después da siempre el mismo documento aunque cambien los ajustes. Desde la sección
+      <em>Facturas</em> puedes reimprimir cualquier factura y <strong>anular</strong> las que se retiren: la
+      anulación no borra nada, deja el número con la marca «FACTURA ANULADA» visible, como exige la práctica
+      contable. Un pedido solo puede tener una factura viva a la vez.</p>
+      <p><strong>Instalación única</strong>: requiere la migración
+      <code>supabase/actualizaciones/2026-12-23-facturas.sql</code> (SQL Editor → Run).</p>`,
+  },
 ];
 
 export default async function (contenedor) {

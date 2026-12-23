@@ -18,6 +18,7 @@
 import { sb, asegurar, mensajeError } from '../bd.js';
 import { escapar, euro, fechaHora, toast, abrirModal, confirmar, badgeEstado, etiquetaVacia, descargarEml } from '../api.js';
 import { imprimirEtiqueta, remitenteActual } from './etiquetas.js';
+import { abrirGenerarFactura, imprimirFactura } from './facturas.js';
 
 const ESTADOS = ['pendiente', 'pagado', 'enviado', 'entregado', 'cancelado'];
 
@@ -344,6 +345,7 @@ function abrirDetalle(pedido, lineas, correos = [], seguimientos = [], esAdmin =
       <p class="texto-suave">El stock se descuenta al confirmarse el pago y se devuelve si el pedido se cancela; la sección Productos siempre muestra el resultado.</p>` : ''}
       <div class="modal-acciones">
         <button class="boton boton-primario" data-etiqueta type="button">Imprimir etiqueta de envío</button>
+        ${esAdmin ? '<button class="boton boton-fantasma" data-factura type="button">Generar factura</button>' : ''}
       </div>
       <div id="zona-seguimientos"></div>
       ${correos.length ? `
@@ -409,6 +411,34 @@ function abrirDetalle(pedido, lineas, correos = [], seguimientos = [], esAdmin =
     botonEtiqueta.addEventListener('click', async () => {
       const rem = await promesaRemitente;
       imprimirEtiqueta(pedido, lineas, rem);
+    });
+  }
+
+  // Factura del pedido: si ya tiene una viva se ofrece reimprimirla; si no,
+  // se abre el diálogo de emisión (número manual, fecha e impuestos).
+  const botonFactura = modal.cuerpo.querySelector('[data-factura]');
+  if (botonFactura) {
+    botonFactura.addEventListener('click', async () => {
+      try {
+        const existente = (await sb().from('oms_facturas')
+          .select('*')
+          .eq('pedido', pedido.id)
+          .eq('estado', 'emitida')
+          .maybeSingle()).data;
+        if (existente) {
+          const reimprimir = await confirmar(
+            'Pedido ya facturado',
+            `Este pedido ya tiene la factura ${existente.numero}. ¿Quieres imprimirla de nuevo?`,
+            'Imprimir de nuevo',
+            false
+          );
+          if (reimprimir) imprimirFactura(existente);
+          return;
+        }
+        abrirGenerarFactura({ pedido, lineas });
+      } catch (error) {
+        toast(error.message, 'error');
+      }
     });
   }
 }

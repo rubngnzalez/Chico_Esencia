@@ -171,7 +171,7 @@ export function estrellasVisual(n) {
 const COLORES_ESTADO = {
   borrador: 'gris', programado: 'oro', publicado: 'verde',
   pendiente: 'oro', pagado: 'verde', enviado: 'azul', entregado: 'verde', cancelado: 'rojo',
-  enviada: 'verde', pendienteEnvio: 'oro',
+  enviada: 'verde', pendienteEnvio: 'oro', anulada: 'rojo',
 };
 
 export function badgeEstado(estado, texto) {

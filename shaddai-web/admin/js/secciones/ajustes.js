@@ -4,6 +4,7 @@
 // contraseña SMTP) llegan enmascarados: campo vacío o máscara = conserva.
 import { sb, mensajeError } from '../bd.js';
 import { escapar, toast, abrirModal, abrirVistaPrevia } from '../api.js';
+import { FACTURACION_DEFECTO } from './facturas.js';
 
 const MASCARA = '••••••••';
 
@@ -121,6 +122,7 @@ const PESTANAS = [
   { clave: 'redsys', texto: 'Pago (Redsys)' },
   { clave: 'envio', texto: 'Envío' },
   { clave: 'numeracion', texto: 'Pedidos' },
+  { clave: 'facturacion', texto: 'Facturación' },
   { clave: 'emails_automaticos', texto: 'Emails automáticos' },
   { clave: 'notificaciones', texto: 'Notificaciones' },
   { clave: 'distribucion', texto: 'Distribución' },
@@ -192,6 +194,10 @@ export default async function (contenedor) {
   const pintar = () => {
     if (pestanaActual === 'numeracion') {
       pintarNumeracion(zona);
+      return;
+    }
+    if (pestanaActual === 'facturacion') {
+      pintarFacturacion(zona);
       return;
     }
     const datos = ajustes[pestanaActual] || {};
@@ -555,6 +561,96 @@ function pintarNumeracion(zona) {
     }
     pintarFormulario();
   })();
+}
+
+// Pestaña Facturación: datos fiscales del EMISOR (tu negocio) que se imprimen
+// en cada factura, impuestos por defecto (IVA/IRPF), logotipo del encabezado,
+// prefijo de sugerencia de numeración, notas y texto legal del pie.
+// Todo vive en la columna jsonb «facturacion» de oms_ajustes. Son valores POR
+// DEFECTO: cada factura guarda su copia al emitirse y ya no cambia.
+function pintarFacturacion(zona) {
+  const datos = { ...JSON.parse(JSON.stringify(FACTURACION_DEFECTO)), ...(ajustes.facturacion || {}) };
+  const emisor = { ...FACTURACION_DEFECTO.emisor, ...(datos.emisor || {}) };
+
+  const formulario = formularioSimple(zona,
+    campoTexto('nombre', 'Nombre fiscal / Razón social', emisor.nombre) +
+    campoTexto('nif', 'NIF / CIF', emisor.nif) +
+    campoTexto('direccion', 'Dirección fiscal', emisor.direccion) +
+    campoTexto('cp', 'Código postal', emisor.cp) +
+    campoTexto('poblacion', 'Población', emisor.poblacion) +
+    campoTexto('provincia', 'Provincia', emisor.provincia) +
+    campoTexto('pais', 'País', emisor.pais) +
+    campoTexto('telefono', 'Teléfono', emisor.telefono) +
+    campoTexto('email', 'Email', emisor.email, 'email') +
+    campoTexto('web', 'Web', emisor.web, 'text', 'https://…'),
+    `
+    <h3 class="detalle-subtitulo">Impuestos por defecto</h3>
+    <div class="formulario-grid">
+      <div>
+        <label>IVA (%)</label>
+        <input name="ivaPorcentaje" type="number" min="0" max="100" step="0.5" value="${escapar(datos.ivaPorcentaje ?? 21)}">
+      </div>
+      <div>
+        <label>Retención IRPF (%) — 0 = sin retención</label>
+        <input name="irpfPorcentaje" type="number" min="0" max="100" step="0.5" value="${escapar(datos.irpfPorcentaje ?? 0)}">
+      </div>
+    </div>
+    <div class="formulario-opciones">
+      <label class="interruptor"><input type="checkbox" name="ivaIncluido" ${datos.ivaIncluido !== false ? 'checked' : ''}><span class="interruptor-pista"></span>
+        Los precios de la tienda ya llevan el IVA dentro (venta a particular). Desmárcalo si facturas a empresas con precios sin IVA: entonces el IVA se suma al total.</label>
+    </div>
+    <h3 class="detalle-subtitulo">Encabezado y numeración</h3>
+    <div class="formulario-grid">
+      <div>
+        <label>Logotipo del encabezado de la factura (URL)</label>
+        <input name="logo" value="${escapar(datos.logo || FACTURACION_DEFECTO.logo)}">
+      </div>
+      <div>
+        <label>Prefijo de sugerencia de número (opcional)</label>
+        <input name="prefijo" maxlength="12" value="${escapar(datos.prefijo || '')}" placeholder="p. ej. 2026/ ó FAC-">
+      </div>
+    </div>
+    <label>Notas que salen por defecto en cada factura</label>
+    <textarea name="notas" rows="2" placeholder="p. ej. Pago por transferencia a la cuenta ES00…">${escapar(datos.notas || '')}</textarea>
+    <label>Texto legal del pie de factura</label>
+    <textarea name="pieLegal" rows="3" placeholder="Deja vacío para no imprimir pie legal">${escapar(datos.pieLegal || '')}</textarea>
+    <div class="ayuda-seccion">
+      <p><strong>Cómo funciona:</strong> con esto relleno, en <em>Pedidos → Ver → Generar factura</em> (o en la
+      sección <em>Facturas</em>) eliges el pedido, tecleas el número de factura de tu serie y el panel imprime un
+      A4 oficial con el logo, tus datos fiscales, los del cliente, las líneas, la base imponible y los impuestos.
+      Cada factura guarda una copia de todos los datos al emitirse: reimprimir años después da siempre el mismo
+      documento. Las facturas se anulan (nunca se borran) desde la sección <em>Facturas</em>.</p>
+    </div>`);
+
+  formulario.addEventListener('submit', async (evento) => {
+    evento.preventDefault();
+    const campos = formulario.elements;
+    try {
+      await guardarSeccion('facturacion', {
+        emisor: {
+          nombre: campos.nombre.value.trim(),
+          nif: campos.nif.value.trim(),
+          direccion: campos.direccion.value.trim(),
+          cp: campos.cp.value.trim(),
+          poblacion: campos.poblacion.value.trim(),
+          provincia: campos.provincia.value.trim(),
+          pais: campos.pais.value.trim() || 'España',
+          telefono: campos.telefono.value.trim(),
+          email: campos.email.value.trim(),
+          web: campos.web.value.trim(),
+        },
+        ivaPorcentaje: Math.max(0, Number(String(campos.ivaPorcentaje.value).replace(',', '.')) || 0),
+        irpfPorcentaje: Math.max(0, Number(String(campos.irpfPorcentaje.value).replace(',', '.')) || 0),
+        ivaIncluido: campos.ivaIncluido.checked,
+        logo: campos.logo.value.trim() || FACTURACION_DEFECTO.logo,
+        prefijo: campos.prefijo.value.trim(),
+        notas: campos.notas.value.trim(),
+        pieLegal: campos.pieLegal.value.trim(),
+      });
+    } catch (error) {
+      toast(error.message, 'error');
+    }
+  });
 }
 
 function pintarEmails(zona, datos) {
