@@ -505,8 +505,8 @@ end $$;
 --    la llamada Â«notificar-proformaÂ» del panel (retirada).
 -- ============================================================================
 
--- --- 8 · FIX extra (23-12-2026): oms_reemplazar_variables ambigua ----------
---     El FOR de plpgsql choca con la variable «clave» (42702 ambiguous) y el
+-- --- 8 Â· FIX extra (23-12-2026): oms_reemplazar_variables ambigua ----------
+--     El FOR de plpgsql choca con la variable Â«claveÂ» (42702 ambiguous) y el
 --     procesador fallaba SIEMPRE al aplicar plantillas: los correos quedaban
 --     pendientes. Cualificamos las columnas del SELECT para evitarlo.
 
