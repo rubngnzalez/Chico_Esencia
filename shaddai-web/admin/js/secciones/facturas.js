@@ -31,6 +31,7 @@ export const FACTURACION_DEFECTO = {
   ivaPorcentaje: 21,
   ivaIncluido: true,
   irpfPorcentaje: 0,
+  rePorcentaje: 0,
   prefijo: '',
   notas: '',
   pieLegal: '',
@@ -67,10 +68,13 @@ const redondear = (valor) => Math.round((Number(valor) || 0) * 100) / 100;
 //  · IVA incluido (B2C): el total es el que pagó el cliente; la base se
 //    despeja (total / (1 + IVA)) y el IVA es la diferencia.
 //  · IVA añadido (B2B): la base es subtotal + envío y el IVA se suma al total.
-// La retención de IRPF (si se usa) se calcula sobre la base y reduce el total.
-export function calcularTotales(pedido, { ivaPorcentaje, ivaIncluido, irpfPorcentaje }) {
+// El recargo de equivalencia (5,2 % con IVA 21 %, solo revendedores finales)
+// se calcula sobre la base y se AÑADE al total en ambos modos. La retención
+// de IRPF (si se usa) se calcula sobre la base y reduce el total.
+export function calcularTotales(pedido, { ivaPorcentaje, ivaIncluido, irpfPorcentaje, rePorcentaje }) {
   const iva = Math.max(0, Number(ivaPorcentaje) || 0);
   const irpf = Math.max(0, Number(irpfPorcentaje) || 0);
+  const re = Math.max(0, Number(rePorcentaje) || 0);
   const subtotal = redondear(pedido.subtotal);
   const envio = redondear(pedido.envio);
   const totalPagado = redondear(pedido.total);
@@ -86,9 +90,10 @@ export function calcularTotales(pedido, { ivaPorcentaje, ivaIncluido, irpfPorcen
     ivaImporte = redondear((baseImponible * iva) / 100);
     total = redondear(baseImponible + ivaImporte);
   }
+  const reImporte = re > 0 ? redondear((baseImponible * re) / 100) : 0;
   const irpfImporte = irpf > 0 ? redondear((baseImponible * irpf) / 100) : 0;
-  total = redondear(total - irpfImporte);
-  return { subtotal, envio, iva, ivaIncluido: Boolean(ivaIncluido), baseImponible, ivaImporte, irpf, irpfImporte, total };
+  total = redondear(total + reImporte - irpfImporte);
+  return { subtotal, envio, iva, ivaIncluido: Boolean(ivaIncluido), baseImponible, ivaImporte, re, reImporte, irpf, irpfImporte, total };
 }
 
 export default async function (contenedor, contexto) {
@@ -307,6 +312,10 @@ export function abrirGenerarFactura({ pedido, lineas = [], alGuardar = null }) {
             <label>Retención IRPF (%) — 0 = sin retención</label>
             <input name="irpf" type="number" min="0" max="100" step="0.5" value="${escapar(ajustes.irpfPorcentaje ?? 0)}">
           </div>
+          <div>
+            <label>Recargo de equivalencia (%) — 0 = sin recargo</label>
+            <input name="re" type="number" min="0" max="100" step="0.1" value="${escapar(ajustes.rePorcentaje ?? 0)}">
+          </div>
         </div>
         <label class="interruptor"><input type="checkbox" name="ivaIncluido" ${ajustes.ivaIncluido !== false ? 'checked' : ''}><span class="interruptor-pista"></span>
           Los precios del pedido ya incluyen IVA (habitual en venta a particular)</label>
@@ -328,9 +337,11 @@ export function abrirGenerarFactura({ pedido, lineas = [], alGuardar = null }) {
         ivaPorcentaje: cuerpo.querySelector('input[name="iva"]').value,
         ivaIncluido: cuerpo.querySelector('input[name="ivaIncluido"]').checked,
         irpfPorcentaje: cuerpo.querySelector('input[name="irpf"]').value,
+        rePorcentaje: cuerpo.querySelector('input[name="re"]').value,
       });
       resumen.innerHTML = `Base imponible: <strong>${euro(totales.baseImponible)}</strong>
         · IVA (${escapar(totales.iva)}%): <strong>${euro(totales.ivaImporte)}</strong>
+        ${totales.reImporte > 0 ? `· Recargo equiv. (${escapar(totales.re)}%): <strong>${euro(totales.reImporte)}</strong>` : ''}
         ${totales.irpfImporte > 0 ? `· Retención IRPF (${escapar(totales.irpf)}%): <strong>−${euro(totales.irpfImporte)}</strong>` : ''}
         · <strong>Total factura: ${euro(totales.total)}</strong>`;
     };
@@ -356,6 +367,7 @@ export function abrirGenerarFactura({ pedido, lineas = [], alGuardar = null }) {
           ivaPorcentaje: campos.iva.value,
           ivaIncluido: campos.ivaIncluido.checked,
           irpfPorcentaje: campos.irpf.value,
+          rePorcentaje: campos.re.value,
         });
         const factura = {
           numero,
@@ -377,6 +389,8 @@ export function abrirGenerarFactura({ pedido, lineas = [], alGuardar = null }) {
           base_imponible: totales.baseImponible,
           irpf_porcentaje: totales.irpf,
           irpf_importe: totales.irpfImporte,
+          re_porcentaje: totales.re,
+          re_importe: totales.reImporte,
           total: totales.total,
           metodo: METODO_ETIQUETA[pedido.metodo] || pedido.metodo || '',
           notas: campos.notas.value.trim(),
@@ -449,6 +463,11 @@ export function cuerpoFactura(factura) {
       valor: euro(factura.iva_importe),
       mostrar: true,
       nota: factura.iva_incluido ? '(incluido)' : '',
+    },
+    {
+      etiqueta: `Recargo de equivalencia ${Number(factura.re_porcentaje) || 0}%`,
+      valor: euro(factura.re_importe),
+      mostrar: Number(factura.re_importe) > 0,
     },
     {
       etiqueta: `Retención IRPF ${Number(factura.irpf_porcentaje) || 0}%`,

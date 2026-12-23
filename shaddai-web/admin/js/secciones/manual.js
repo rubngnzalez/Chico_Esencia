@@ -279,7 +279,9 @@ const SECCIONES_MANUAL = [
         siguiente, pero tú mandas.</li>
         <li>Revisa fecha, IVA e IRPF (vienen de Ajustes y se pueden ajustar en cada factura) y marca si los
         precios ya incluyen IVA (venta a particular: el total no cambia y la base se despeja) o no (el IVA se
-        suma al total).</li>
+        suma al total). Si facturas a un <strong>revendedor final en régimen de equivalencia</strong>, pon su
+        <strong>recargo de equivalencia</strong> (5,2 % con IVA 21 %): se calcula sobre la base y se añade al
+        total, en línea propia de la factura.</li>
         <li>«Emitir e imprimir»: se guarda la factura y se abre lista para imprimir o guardar como PDF.</li>
       </ol>
       <h3>Gestión</h3>

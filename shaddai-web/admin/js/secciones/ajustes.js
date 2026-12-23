@@ -594,7 +594,12 @@ function pintarFacturacion(zona) {
         <label>Retención IRPF (%) — 0 = sin retención</label>
         <input name="irpfPorcentaje" type="number" min="0" max="100" step="0.5" value="${escapar(datos.irpfPorcentaje ?? 0)}">
       </div>
+      <div>
+        <label>Recargo de equivalencia (%) — 0 = sin recargo</label>
+        <input name="rePorcentaje" type="number" min="0" max="100" step="0.1" value="${escapar(datos.rePorcentaje ?? 0)}">
+      </div>
     </div>
+    <p class="texto-suave" style="margin:.4rem 0 0;">Recargo de equivalencia: solo para ventas a <strong>revendedores finales</strong> sin facturación propia (régimen de equivalencia); con IVA 21 % el recargo legal es 5,2 % sobre la base y se AÑADE al total. Se decide en cada factura al emitirla.</p>
     <div class="formulario-opciones">
       <label class="interruptor"><input type="checkbox" name="ivaIncluido" ${datos.ivaIncluido !== false ? 'checked' : ''}><span class="interruptor-pista"></span>
         Los precios de la tienda ya llevan el IVA dentro (venta a particular). Desmárcalo si facturas a empresas con precios sin IVA: entonces el IVA se suma al total.</label>
@@ -641,6 +646,7 @@ function pintarFacturacion(zona) {
         },
         ivaPorcentaje: Math.max(0, Number(String(campos.ivaPorcentaje.value).replace(',', '.')) || 0),
         irpfPorcentaje: Math.max(0, Number(String(campos.irpfPorcentaje.value).replace(',', '.')) || 0),
+        rePorcentaje: Math.max(0, Number(String(campos.rePorcentaje.value).replace(',', '.')) || 0),
         ivaIncluido: campos.ivaIncluido.checked,
         logo: campos.logo.value.trim() || FACTURACION_DEFECTO.logo,
         prefijo: campos.prefijo.value.trim(),
