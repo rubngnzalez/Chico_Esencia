@@ -89,7 +89,9 @@ Deno.serve(async (request: Request) => {
       email,
       password: contrasena,
       email_confirm: true,
-      user_metadata: { nombre },
+      // origen=oms: el disparador de la app de Yanira (ya_handle_new_user)
+      // ignora estas cuentas y no las mete en su lista de clientas.
+      user_metadata: { nombre, origen: 'oms' },
     });
     if (alta.error) {
       const yaExiste = (alta.error.message || '').toLowerCase().includes('already') || (alta.error as unknown as { code?: string }).code === 'email_exists';
