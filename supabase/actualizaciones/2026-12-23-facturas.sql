@@ -90,6 +90,24 @@ create trigger oms_facturas_actualizado
   before update on public.oms_facturas
   for each row execute function public.oms_set_actualizado_en();
 
+-- ─── 3b · Helper de lectura (por si faltara en la base de datos) ───────────
+-- La policy de SELECT usa oms_es_personal() (cualquier miembro activo del
+-- panel). En producción pudo no llegarse a aplicarse la migración que la
+-- creaba, así que se asegura aquí (create or replace, idempotente y con la
+-- definición canónica del esquema).
+create or replace function public.oms_es_personal()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1 from public.oms_usuarios
+     where id = auth.uid() and activo
+  );
+$$;
+
 -- ─── 4 · RLS: lectura para el personal, escritura SOLO admin ───────────────
 
 alter table public.oms_facturas enable row level security;
