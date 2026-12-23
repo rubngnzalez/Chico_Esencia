@@ -413,6 +413,38 @@ function abrirDetalle(pedido, lineas, correos = [], seguimientos = [], esAdmin =
   }
 }
 
+// Muestra el SQL exacto que falta aplicar cuando la base de datos rechaza el
+// alta (RLS 42501): el panel no puede concederse el permiso a sí mismo.
+function mostrarAvisoPermiso() {
+  const sql = [
+    'drop policy if exists "oms alta manual admin" on public.oms_pedidos;',
+    'create policy "oms alta manual admin" on public.oms_pedidos',
+    '  for insert to authenticated',
+    '  with check (public.oms_es_admin());',
+  ].join('\n');
+  const { cerrar, cuerpo } = abrirModal('Falta un permiso en la base de datos', `
+    <p>El formulario está listo, pero la base de datos aún no permite crear pedidos
+    desde el panel (por diseño, solo los creaba el pago con tarjeta). Copia este SQL y
+    pégalo en <strong>Supabase → SQL Editor → Run</strong> (proyecto
+    <code>zjzqbugpdpfuttdwagai</code>). Es una sola vez:</p>
+    <textarea readonly rows="4" style="width:100%;font-family:Consolas,monospace;font-size:.8rem;white-space:pre;">${escapar(sql)}</textarea>
+    <p class="texto-suave" style="margin:.6rem 0 0;">Después, recarga el panel y crea el pedido: la base de datos le asignará el número de lote y descontará el stock sola.</p>
+    <div class="modal-acciones">
+      <button type="button" class="boton boton-fantasma" data-cerrar>Cerrar</button>
+      <button type="button" class="boton boton-primario" data-copiar>Copiar SQL</button>
+    </div>`, '34rem');
+
+  cuerpo.querySelector('[data-cerrar]').addEventListener('click', cerrar);
+  cuerpo.querySelector('[data-copiar]').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(sql);
+      toast('SQL copiado. Pégalo en Supabase → SQL Editor → Run.');
+    } catch {
+      toast('No se pudo copiar solo: selecciónalo en el recuadro y cópialo a mano.', 'error');
+    }
+  });
+}
+
 // Alta manual de pedidos (solo admin): cliente tecleado a mano, líneas del
 // catálogo o libres, y estado inicial. El pedido se crea «pendiente» y, si se
 // pide un estado posterior, recorre el mismo camino que un pago web
@@ -685,7 +717,11 @@ function abrirNuevoPedido(productos, alGuardar, clientesAgenda = []) {
       modal.cerrar();
       if (alGuardar) await alGuardar();
     } catch (error) {
-      toast(error.message, 'error');
+      if (error.message.includes('Tu rol no tiene permiso')) {
+        mostrarAvisoPermiso();
+      } else {
+        toast(error.message, 'error');
+      }
       botonCrear.disabled = false;
     }
   });
