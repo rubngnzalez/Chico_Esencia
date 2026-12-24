@@ -284,6 +284,12 @@ const SECCIONES_MANUAL = [
         total, en línea propia de la factura.</li>
         <li>«Emitir e imprimir»: se guarda la factura y se abre lista para imprimir o guardar como PDF.</li>
       </ol>
+      <h3>Factura manual (sin pedido)</h3>
+      <p>Para ventas que no pasaron por la web (en persona, en el taller…): <em>Facturas → + Nueva factura →
+      Factura manual (sin pedido)</em>. Escribes el cliente y las líneas a mano (concepto, cantidad y precio,
+      con botón «+ Añadir línea»), el envío y el método de pago; los totales se calculan solos con la misma
+      lógica de impuestos que los pedidos (IVA incluido o añadido, IRPF, recargo de equivalencia). Se guarda
+      con número propio en el mismo historial y es reimprimible y anulable como cualquier otra.</p>
       <h3>Gestión</h3>
       <p>Cada factura guarda una <strong>copia fija</strong> de sus datos (cliente, emisor, líneas, impuestos):
       reimprimir años después da siempre el mismo documento aunque cambien los ajustes. Desde la sección

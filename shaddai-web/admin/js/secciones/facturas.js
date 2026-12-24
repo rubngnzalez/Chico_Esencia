@@ -134,7 +134,7 @@ export default async function (contenedor, contexto) {
 
   function pintar() {
     if (!facturas.length) {
-      zona.innerHTML = etiquetaVacia('No hay facturas con este filtro. Se generan desde Pedidos (botón «Generar factura») o con «+ Nueva factura».');
+      zona.innerHTML = etiquetaVacia('No hay facturas con este filtro. Se generan desde Pedidos (botón «Generar factura») o con «+ Nueva factura» (desde un pedido o manual, sin pedido).');
       return;
     }
     zona.innerHTML = `
@@ -194,15 +194,30 @@ export default async function (contenedor, contexto) {
 
   const botonNueva = contenedor.querySelector('#boton-nueva-factura');
   if (botonNueva) {
-    botonNueva.addEventListener('click', async () => {
-      try {
-        const pedido = await elegirPedido();
-        if (!pedido) return;
-        const lineas = (await asegurar(sb().from('oms_pedidos_lineas').select('*').eq('pedido', pedido.id).order('creado_en'))) || [];
-        abrirGenerarFactura({ pedido, lineas, alGuardar: cargar });
-      } catch (error) {
-        toast(error.message, 'error');
-      }
+    botonNueva.addEventListener('click', () => {
+      const eleccion = abrirModal('Nueva factura', `
+        <div style="display:flex; flex-direction:column; gap:.7rem;">
+          <button type="button" class="boton boton-primario" data-desde-pedido>Desde un pedido existente</button>
+          <button type="button" class="boton boton-fantasma" data-manual>Factura manual (sin pedido)</button>
+          <p class="texto-suave" style="margin:.2rem 0 0;">«Manual» es para ventas que no pasaron por la web (en persona, en el taller…): escribes cliente y líneas a mano y la factura se guarda igualmente en el historial.</p>
+        </div>`, '30rem');
+
+      eleccion.cuerpo.querySelector('[data-desde-pedido]').addEventListener('click', async () => {
+        eleccion.cerrar();
+        try {
+          const pedido = await elegirPedido();
+          if (!pedido) return;
+          const lineas = (await asegurar(sb().from('oms_pedidos_lineas').select('*').eq('pedido', pedido.id).order('creado_en'))) || [];
+          abrirGenerarFactura({ pedido, lineas, alGuardar: cargar });
+        } catch (error) {
+          toast(error.message, 'error');
+        }
+      });
+
+      eleccion.cuerpo.querySelector('[data-manual]').addEventListener('click', () => {
+        eleccion.cerrar();
+        abrirFacturaManual({ alGuardar: cargar });
+      });
     });
   }
 
@@ -414,6 +429,192 @@ export function abrirGenerarFactura({ pedido, lineas = [], alGuardar = null }) {
       }
     });
   })();
+}
+
+// ─── Factura manual (sin pedido) ────────────────────────────────────────────
+
+// Emisión libre para ventas que no pasaron por la web (en persona, en el
+// taller…): el cliente y las líneas se escriben a mano y la factura se guarda
+// con pedido = NULL en oms_facturas, igual de válida y reimprimible. Los
+// totales usan la MISMA lógica que los pedidos: si «IVA incluido», los
+// precios de las líneas ya lo llevan y la base se despeja del total; si no,
+// el IVA se añade sobre la base. RE se añade y IRPF se descuenta.
+export async function abrirFacturaManual({ alGuardar = null } = {}) {
+  const ajustes = await ajustesFacturacion();
+  const prefijo = String(ajustes.prefijo || '').trim();
+  const sugerencia = await sugerirNumero(prefijo);
+
+  const modal = abrirModal('Factura manual (sin pedido)', `
+    <form class="formulario">
+      <h4 style="margin:0 0 .6rem;">Cliente</h4>
+      <div class="formulario-grid">
+        <div><label>Nombre o razón social *</label><input name="nombre" required></div>
+        <div><label>Apellidos (si son persona física)</label><input name="apellidos"></div>
+        <div><label>NIF / DNI</label><input name="nif"></div>
+        <div><label>Correo electrónico</label><input name="email" type="email"></div>
+        <div style="grid-column:1/-1;"><label>Dirección</label><input name="direccion"></div>
+        <div><label>Código postal</label><input name="cp"></div>
+        <div><label>Población</label><input name="poblacion"></div>
+        <div><label>Provincia</label><input name="provincia"></div>
+        <div><label>País</label><input name="pais" value="${escapar(ajustes.emisor?.pais || 'España')}"></div>
+      </div>
+
+      <h4 style="margin:1.2rem 0 .6rem;">Líneas</h4>
+      <div data-lineas></div>
+      <button type="button" class="boton boton-fantasma boton-pequeno" data-anyadir>+ Añadir línea</button>
+
+      <div class="formulario-grid" style="margin-top:1.1rem;">
+        <div><label>Envío (€)</label><input name="envio" type="number" min="0" step="0.01" value="0"></div>
+        <div><label>Método de pago</label><input name="metodo" placeholder="p. ej. Efectivo, Bizum…"></div>
+        <div><label>Número de factura *</label>
+          <input name="numero" required maxlength="30" placeholder="p. ej. ${escapar(prefijo ? prefijo + '001' : '2026/001')}" value="${escapar(sugerencia)}">
+          <p class="texto-suave" style="margin:.3rem 0 0;">Teclea el número de tu serie oficial. No puede repetirse.</p>
+        </div>
+        <div><label>Fecha de la factura</label><input name="fecha" type="date" value="${hoyIso()}" required></div>
+        <div><label>IVA (%)</label><input name="iva" type="number" min="0" max="100" step="0.5" value="${escapar(ajustes.ivaPorcentaje ?? 21)}"></div>
+        <div><label>Retención IRPF (%) — 0 = sin retención</label><input name="irpf" type="number" min="0" max="100" step="0.5" value="${escapar(ajustes.irpfPorcentaje ?? 0)}"></div>
+        <div><label>Recargo de equivalencia (%) — 0 = sin recargo</label><input name="re" type="number" min="0" max="100" step="0.1" value="${escapar(ajustes.rePorcentaje ?? 0)}"></div>
+      </div>
+      <label class="interruptor"><input type="checkbox" name="ivaIncluido" ${ajustes.ivaIncluido !== false ? 'checked' : ''}><span class="interruptor-pista"></span>
+        Los precios de las líneas ya incluyen IVA (habitual en venta a particular)</label>
+      <p class="totales-pedido" data-resumen>—</p>
+      <label>Notas visibles en la factura</label>
+      <textarea name="notas" rows="2" placeholder="p. ej. Venta directa en el taller. Pago en efectivo.">${escapar(ajustes.notas || '')}</textarea>
+      <label>Texto legal del pie</label>
+      <textarea name="pieLegal" rows="3" placeholder="Deja vacío para no añadir pie legal">${escapar(ajustes.pieLegal || '')}</textarea>
+      <div class="modal-acciones">
+        <button type="button" class="boton boton-fantasma" data-cancelar>Cancelar</button>
+        <button type="submit" class="boton boton-primario">Emitir e imprimir</button>
+      </div>
+    </form>`, '42rem');
+
+  const cuerpo = modal.cuerpo;
+  const formulario = cuerpo.querySelector('form');
+  const zonaLineas = cuerpo.querySelector('[data-lineas]');
+  const resumen = cuerpo.querySelector('[data-resumen]');
+
+  const lineaHtml = () => `
+    <div class="factura-linea-manual" style="display:grid; grid-template-columns: 1fr 4.2rem 5.6rem 2rem; gap:.5rem; margin-bottom:.5rem;">
+      <input name="l_nombre" placeholder="Concepto (p. ej. Esencia de Umbral 50 ml)">
+      <input name="l_cantidad" type="number" min="0" step="1" value="1" aria-label="Cantidad" placeholder="Cant.">
+      <input name="l_precio" type="number" min="0" step="0.01" placeholder="0.00" aria-label="Precio unitario (€)">
+      <button type="button" class="boton boton-fantasma boton-pequeno" data-quitar title="Quitar línea">✕</button>
+    </div>`;
+  zonaLineas.innerHTML = lineaHtml();
+
+  cuerpo.querySelector('[data-anyadir]').addEventListener('click', () => {
+    zonaLineas.insertAdjacentHTML('beforeend', lineaHtml());
+    zonaLineas.lastElementChild.querySelector('input[name="l_nombre"]').focus();
+  });
+  zonaLineas.addEventListener('click', (evento) => {
+    const boton = evento.target.closest('[data-quitar]');
+    if (!boton) return;
+    if (zonaLineas.children.length > 1) boton.closest('.factura-linea-manual').remove();
+    else toast('La factura necesita al menos una línea.', 'error');
+  });
+
+  function leerLineas() {
+    const lineas = [...zonaLineas.querySelectorAll('.factura-linea-manual')].map((fila) => ({
+      nombre: fila.querySelector('input[name="l_nombre"]').value.trim(),
+      cantidad: Number(fila.querySelector('input[name="l_cantidad"]').value) || 0,
+      precio: Number(fila.querySelector('input[name="l_precio"]').value) || 0,
+    })).filter((l) => l.nombre);
+    const subtotal = redondear(lineas.reduce((suma, l) => suma + l.cantidad * l.precio, 0));
+    const envio = redondear(formulario.elements.envio.value);
+    return { lineas, subtotal, envio };
+  }
+
+  function recalcular() {
+    const { lineas, subtotal, envio } = leerLineas();
+    const pedidoManual = { subtotal, envio, total: redondear(subtotal + envio) };
+    const totales = calcularTotales(pedidoManual, {
+      ivaPorcentaje: formulario.elements.iva.value,
+      ivaIncluido: formulario.elements.ivaIncluido.checked,
+      irpfPorcentaje: formulario.elements.irpf.value,
+      rePorcentaje: formulario.elements.re.value,
+    });
+    resumen.innerHTML = `Subtotal líneas: <strong>${euro(subtotal)}</strong>
+      · Base imponible: <strong>${euro(totales.baseImponible)}</strong>
+      · IVA (${escapar(totales.iva)}%): <strong>${euro(totales.ivaImporte)}</strong>
+      ${totales.reImporte > 0 ? `· Recargo equiv. (${escapar(totales.re)}%): <strong>${euro(totales.reImporte)}</strong>` : ''}
+      ${totales.irpfImporte > 0 ? `· Retención IRPF (${escapar(totales.irpf)}%): <strong>−${euro(totales.irpfImporte)}</strong>` : ''}
+      · <strong>Total factura: ${euro(totales.total)}</strong>`;
+    return { lineas, subtotal, envio, totales };
+  }
+  cuerpo.addEventListener('input', recalcular);
+  cuerpo.addEventListener('change', recalcular);
+  recalcular();
+
+  cuerpo.querySelector('[data-cancelar]').addEventListener('click', modal.cerrar);
+  formulario.addEventListener('submit', async (evento) => {
+    evento.preventDefault();
+    const campos = formulario.elements;
+    const numero = campos.numero.value.trim();
+    if (!numero) {
+      toast('Escribe el número de factura.', 'error');
+      return;
+    }
+    const botonEmitir = formulario.querySelector('button[type="submit"]');
+    botonEmitir.disabled = true;
+    try {
+      const duplicado = (await sb().from('oms_facturas').select('id').eq('numero', numero).maybeSingle()).data;
+      if (duplicado) throw new Error(`Ya existe una factura con el número «${numero}». Usa otro número.`);
+      const { lineas, subtotal, envio, totales } = recalcular();
+      if (!lineas.length) throw new Error('Añade al menos una línea con concepto.');
+      const factura = {
+        numero,
+        pedido: null,
+        cliente: {
+          nombre: campos.nombre.value.trim(),
+          apellidos: campos.apellidos.value.trim(),
+          nif: campos.nif.value.trim(),
+          email: campos.email.value.trim(),
+          direccion: campos.direccion.value.trim(),
+          cp: campos.cp.value.trim(),
+          poblacion: campos.poblacion.value.trim(),
+          provincia: campos.provincia.value.trim(),
+          pais: campos.pais.value.trim(),
+        },
+        emisor: { ...ajustes.emisor },
+        lineas: lineas.map((l) => ({
+          codigo: '',
+          nombre: l.nombre,
+          cantidad: l.cantidad,
+          precio_unitario: l.precio,
+        })),
+        fecha: campos.fecha.value || hoyIso(),
+        subtotal,
+        envio,
+        iva_porcentaje: totales.iva,
+        iva_incluido: totales.ivaIncluido,
+        iva_importe: totales.ivaImporte,
+        base_imponible: totales.baseImponible,
+        irpf_porcentaje: totales.irpf,
+        irpf_importe: totales.irpfImporte,
+        re_porcentaje: totales.re,
+        re_importe: totales.reImporte,
+        total: totales.total,
+        metodo: campos.metodo.value.trim(),
+        notas: campos.notas.value.trim(),
+        pie_legal: campos.pieLegal.value.trim(),
+        logo: ajustes.logo || FACTURACION_DEFECTO.logo,
+        estado: 'emitida',
+      };
+      const { data: creada, error } = await sb().from('oms_facturas').insert(factura).select('*').single();
+      if (error) {
+        throw new Error(error.code === '23505'
+          ? `El número «${numero}» ya está usado por otra factura (la base de datos lo confirma).`
+          : mensajeError(error));
+      }
+      modal.cerrar();
+      toast(`Factura ${creada.numero} emitida.`);
+      imprimirFactura(creada);
+      if (alGuardar) await alGuardar();
+    } catch (error) {
+      toast(error.message, 'error');
+      botonEmitir.disabled = false;
+    }
+  });
 }
 
 // ─── Impresión A4 (abre ventana propia → Guardar como PDF o papel) ─────────
