@@ -293,9 +293,11 @@ const SECCIONES_MANUAL = [
       <h3>Gestión</h3>
       <p>Cada factura guarda una <strong>copia fija</strong> de sus datos (cliente, emisor, líneas, impuestos):
       reimprimir años después da siempre el mismo documento aunque cambien los ajustes. Desde la sección
-      <em>Facturas</em> puedes reimprimir cualquier factura y <strong>anular</strong> las que se retiren: la
-      anulación no borra nada, deja el número con la marca «FACTURA ANULADA» visible, como exige la práctica
-      contable. Un pedido solo puede tener una factura viva a la vez.</p>
+      <em>Facturas</em> puedes reimprimir cualquier factura, <strong>editar</strong> las emitidas
+      (botón «Editar»: corrige cliente, líneas, fecha, número, impuestos, notas… y los totales se recalculan
+      solos; cuidado si la factura ya se ha entregado al cliente o a Hacienda) y <strong>anular</strong> las
+      que se retiren: la anulación no borra nada, deja el número con la marca «FACTURA ANULADA» visible, como
+      exige la práctica contable. Un pedido solo puede tener una factura viva a la vez.</p>
       <p><strong>Instalación única</strong>: requiere la migración
       <code>supabase/actualizaciones/2026-12-23-facturas.sql</code> (SQL Editor → Run).</p>`,
   },
