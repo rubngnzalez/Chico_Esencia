@@ -151,6 +151,7 @@ export default async function (contenedor, contexto) {
             <td class="alineado-derecha">
               <button class="boton boton-fantasma boton-pequeno" data-accion="ver" type="button">Ver / Imprimir</button>
               ${esAdmin && f.estado === 'emitida' ? '<button class="boton boton-fantasma boton-pequeno" data-accion="editar" type="button">Editar</button>' : ''}
+              ${esAdmin && f.estado === 'emitida' ? '<button class="boton boton-fantasma boton-pequeno" data-accion="enviar" type="button">Enviar por email</button>' : ''}
               ${esAdmin && f.estado === 'emitida' ? '<button class="boton boton-fantasma boton-pequeno" data-accion="anular" type="button">Anular</button>' : ''}
             </td>
           </tr>`).join('')}
@@ -173,6 +174,8 @@ export default async function (contenedor, contexto) {
       imprimirFactura(factura);
     } else if (boton.dataset.accion === 'editar') {
       abrirEditarFactura(factura, { alGuardar: cargar });
+    } else if (boton.dataset.accion === 'enviar') {
+      abrirEnviarFactura(factura, { alGuardar: cargar });
     } else if (boton.dataset.accion === 'anular') {
       await anular(factura);
     }
@@ -797,6 +800,199 @@ export function abrirEditarFactura(factura, { alGuardar = null } = {}) {
     } catch (error) {
       toast(error.message, 'error');
       botonGuardar.disabled = false;
+    }
+  });
+}
+
+// ─── Envío de la factura por email ─────────────────────────────────────────
+
+// La factura viaja en el CUERPO del correo (HTML con estilos inline, seguro
+// para Gmail/Outlook) como copia del documento guardado. El envío entra en la
+// Bandeja de salida (oms_outbox, estado «pendiente») y el puente SMTP lo
+// envía DE VERDAD con el remitente registrado en Ajustes → SMTP
+// (info@omshaddai.com): sin SMTP activo queda pendiente en la Bandeja.
+function cuerpoCorreoFactura(factura, mensaje = '') {
+  const emisor = factura.emisor || {};
+  const cliente = factura.cliente || {};
+  const lineas = factura.lineas || [];
+  const anulada = factura.estado === 'anulada';
+
+  const filaTotal = (etiqueta, valor, fuerte = false) => `
+    <tr>
+      <td style="padding:4px 0; font-size:13px; color:#2b332c;${fuerte ? ' font-weight:bold;' : ''}">${etiqueta}</td>
+      <td style="padding:4px 0; font-size:13px; color:#2b332c; text-align:right;${fuerte ? ' font-weight:bold;' : ''}">${valor}</td>
+    </tr>`;
+
+  const totales = [
+    Number(factura.subtotal) > 0 ? filaTotal('Subtotal', euro(factura.subtotal)) : '',
+    Number(factura.envio) > 0 ? filaTotal('Envío', euro(factura.envio)) : '',
+    filaTotal('<strong>Base imponible</strong>', `<strong>${euro(factura.base_imponible)}</strong>`),
+    filaTotal(
+      `IVA ${Number(factura.iva_porcentaje) || 0}%${factura.iva_incluido !== false ? ' (incluido)' : ''}`,
+      euro(factura.iva_importe)
+    ),
+    Number(factura.re_importe) > 0
+      ? filaTotal(`Recargo de equivalencia ${Number(factura.re_porcentaje) || 0}%`, euro(factura.re_importe))
+      : '',
+    Number(factura.irpf_importe) > 0
+      ? filaTotal(`Retención IRPF ${Number(factura.irpf_porcentaje) || 0}%`, `−${euro(factura.irpf_importe)}`)
+      : '',
+    `<tr><td colspan="2" style="border-top:2px solid #16261b; font-size:2px; line-height:2px;">&nbsp;</td></tr>
+     <tr>
+       <td style="padding:6px 0 0; font-size:17px; font-weight:bold; color:#16261b;">TOTAL</td>
+       <td style="padding:6px 0 0; font-size:17px; font-weight:bold; color:#16261b; text-align:right;">${euro(factura.total)}</td>
+     </tr>`,
+  ].join('');
+
+  const bloque = (titulo, nombre, filas) => `
+    <td style="width:50%; vertical-align:top; padding:0;">
+      <div style="font-family:Verdana,Arial,sans-serif; font-size:9px; letter-spacing:2px; text-transform:uppercase; color:#8a6d3b; border-bottom:1px solid #c9a45f; padding-bottom:6px; margin-bottom:8px;">${titulo}</div>
+      <div style="font-size:14px; font-weight:bold; color:#1c231e; margin-bottom:4px;">${escapar(nombre || '—')}</div>
+      ${filas.map((f) => `<div style="font-size:12px; color:#2b332c; line-height:1.6;">${escapar(f)}</div>`).join('')}
+    </td>`;
+
+  const emisorFilas = [
+    emisor.nif ? `NIF: ${emisor.nif}` : '',
+    emisor.direccion || '',
+    [emisor.cp, emisor.poblacion].filter(Boolean).join(' '),
+    [emisor.provincia, emisor.pais].filter(Boolean).join(', '),
+    [emisor.telefono, emisor.email].filter(Boolean).join(' · '),
+    emisor.web || '',
+  ].filter(Boolean);
+
+  const clienteFilas = [
+    cliente.nif ? `NIF/DNI: ${cliente.nif}` : '',
+    cliente.direccion || '',
+    [cliente.cp, cliente.poblacion].filter(Boolean).join(' '),
+    [cliente.provincia, cliente.pais].filter(Boolean).join(', '),
+    cliente.email || '',
+  ].filter(Boolean);
+
+  return `<!DOCTYPE html>
+<html lang="es"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
+<body style="margin:0; padding:24px 12px; background:#f4f1e8;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:640px; margin:0 auto; background:#ffffff; border:1px solid #e4e0d3;">
+    <tr><td style="padding:28px 32px 22px; border-bottom:2px solid #c9a45f;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+        <td style="vertical-align:top;">${factura.logo ? `<img src="${escapar(factura.logo)}" alt="SHADDAI" style="max-height:56px; max-width:180px;">` : ''}
+          <div style="font-family:Georgia,serif; font-size:20px; letter-spacing:6px; color:#16261b; margin-top:6px;">SHADDAI</div></td>
+        <td style="vertical-align:top; text-align:right;">
+          <div style="font-family:Georgia,serif; font-size:26px; letter-spacing:4px; text-transform:uppercase; color:#16261b;">Factura</div>
+          <div style="font-size:14px; color:#8a6d3b; letter-spacing:1px; margin-top:4px;">${escapar(factura.numero)}</div>
+          <div style="font-size:12px; color:#4a554e; margin-top:2px;">${fechaLarga(factura.fecha)}</div>
+        </td>
+      </tr></table>
+      ${anulada ? '<div style="margin-top:16px; padding:8px 12px; border:1.5px solid #a33b2e; color:#a33b2e; font-family:Verdana,Arial,sans-serif; font-size:11px; letter-spacing:2px; text-transform:uppercase; text-align:center; font-weight:bold;">FACTURA ANULADA — sin validez fiscal</div>' : ''}
+    </td></tr>
+    <tr><td style="padding:24px 32px 8px; font-size:14px; color:#2b332c; line-height:1.7;">
+      ${mensaje ? `<div style="margin-bottom:18px; padding:12px 14px; background:#f7f4ec; border-left:3px solid #c9a45f;">${escapar(mensaje).replace(/\n/g, '<br>')}</div>` : ''}
+      Estimado/a ${escapar([cliente.nombre, cliente.apellidos].filter(Boolean).join(' ') || cliente.email || 'cliente')}: le hacemos llegar su factura. Una copia idéntica queda guardada y puede reimprimirse sin cambios.
+    </td></tr>
+    <tr><td style="padding:16px 32px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+        ${bloque('Datos del emisor', emisor.nombre, emisorFilas)}
+        ${bloque('Facturar a', [cliente.nombre, cliente.apellidos].filter(Boolean).join(' ') || cliente.email, clienteFilas)}
+      </tr></table>
+    </td></tr>
+    <tr><td style="padding:8px 32px 0;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+        <tr style="border-bottom:1px solid #16261b;">
+          <th style="text-align:left; font-family:Verdana,Arial,sans-serif; font-size:10px; letter-spacing:1px; text-transform:uppercase; color:#16261b; border-bottom:1.5px solid #16261b; padding:8px 4px;">Concepto</th>
+          <th style="text-align:center; font-family:Verdana,Arial,sans-serif; font-size:10px; letter-spacing:1px; text-transform:uppercase; color:#16261b; border-bottom:1.5px solid #16261b; padding:8px 4px;">Cantidad</th>
+          <th style="text-align:right; font-family:Verdana,Arial,sans-serif; font-size:10px; letter-spacing:1px; text-transform:uppercase; color:#16261b; border-bottom:1.5px solid #16261b; padding:8px 4px;">Precio</th>
+          <th style="text-align:right; font-family:Verdana,Arial,sans-serif; font-size:10px; letter-spacing:1px; text-transform:uppercase; color:#16261b; border-bottom:1.5px solid #16261b; padding:8px 4px;">Importe</th>
+        </tr>
+        ${lineas.map((l) => `
+        <tr>
+          <td style="padding:10px 4px; font-size:13px; color:#2b332c; border-bottom:1px solid #e4e0d3;">${escapar(l.nombre || '—')}${l.codigo ? ` <span style="color:#7a857d; font-size:11px;">(${escapar(l.codigo)})</span>` : ''}</td>
+          <td style="padding:10px 4px; font-size:13px; color:#2b332c; text-align:center; border-bottom:1px solid #e4e0d3;">${escapar(l.cantidad ?? 0)}</td>
+          <td style="padding:10px 4px; font-size:13px; color:#2b332c; text-align:right; border-bottom:1px solid #e4e0d3;">${euro(l.precio_unitario)}</td>
+          <td style="padding:10px 4px; font-size:13px; color:#2b332c; text-align:right; border-bottom:1px solid #e4e0d3;">${euro((l.precio_unitario || 0) * (l.cantidad || 0))}</td>
+        </tr>`).join('')}
+      </table>
+    </td></tr>
+    <tr><td style="padding:14px 32px 0;">
+      <table role="presentation" width="280" cellpadding="0" cellspacing="0" align="right" style="width:280px;">${totales}</table>
+    </td></tr>
+    <tr><td style="padding:20px 32px 26px; border-top:1px solid #c9a45f; margin-top:10px;">
+      ${factura.metodo ? `<div style="font-size:12px; color:#3c463f; margin-top:12px;"><strong>Método de pago:</strong> ${escapar(factura.metodo)}</div>` : ''}
+      ${factura.notas ? `<div style="font-size:12px; color:#3c463f; margin-top:8px;">${escapar(factura.notas).replace(/\n/g, '<br>')}</div>` : ''}
+      ${factura.pie_legal ? `<div style="font-size:11px; color:#6b756e; margin-top:10px;">${escapar(factura.pie_legal).replace(/\n/g, '<br>')}</div>` : ''}
+      <div style="font-size:11px; color:#8a8578; margin-top:18px; letter-spacing:1px;">SHADDAI · Esencia de Umbral — Inhala · Exhala&trade;</div>
+    </td></tr>
+  </table>
+</body></html>`;
+}
+
+// Diálogo de envío: destinatario (por defecto el email del cliente), asunto y
+// mensaje opcional. Inserta en oms_outbox y el puente SMTP (remitente
+// registrado, p. ej. info@omshaddai.com) lo envía y lo marca «enviado».
+export function abrirEnviarFactura(factura, { alGuardar = null } = {}) {
+  const cliente = factura.cliente || {};
+  const nombreCliente = [cliente.nombre, cliente.apellidos].filter(Boolean).join(' ') || cliente.email || '';
+
+  const modal = abrirModal(`Enviar factura ${factura.numero} por email`, `
+    <form class="formulario">
+      <div>
+        <label>Destinatario *</label>
+        <input name="para" type="email" required value="${escapar(cliente.email || '')}" placeholder="correo@destino.com">
+        <p class="texto-suave" style="margin:.3rem 0 0;">El correo sale desde el remitente registrado en Ajustes → SMTP
+        (p. ej. <strong>info@omshaddai.com</strong>). Si el SMTP no está activo, el correo queda en la
+        <em>Bandeja de entrada</em> como pendiente.</p>
+      </div>
+      <div style="margin-top:1rem;">
+        <label>Asunto</label>
+        <input name="asunto" value="Factura ${escapar(factura.numero)} · SHADDAI · Esencia de Umbral">
+      </div>
+      <div style="margin-top:1rem;">
+        <label>Mensaje personal (opcional, va encima de la factura)</label>
+        <textarea name="mensaje" rows="3" placeholder="p. ej. Gracias por tu compra. Adjuntamos tu factura."></textarea>
+      </div>
+      <p class="texto-suave" style="margin:1rem 0 0;">La factura va incrustada en el cuerpo del correo tal cual está guardada
+      (${euro(factura.total)}, ${escapar(factura.numero)}). Puedes previsualizarla con «Ver / Imprimir».</p>
+      <div class="modal-acciones">
+        <button type="button" class="boton boton-fantasma" data-cancelar>Cancelar</button>
+        <button type="submit" class="boton boton-primario">Enviar factura</button>
+      </div>
+    </form>`, '36rem');
+
+  const cuerpo = modal.cuerpo;
+  const formulario = cuerpo.querySelector('form');
+
+  cuerpo.querySelector('[data-cancelar]').addEventListener('click', modal.cerrar);
+  formulario.addEventListener('submit', async (evento) => {
+    evento.preventDefault();
+    const campos = formulario.elements;
+    const para = campos.para.value.trim();
+    if (!para) {
+      toast('Escribe el correo del destinatario.', 'error');
+      return;
+    }
+    const botonEnviar = formulario.querySelector('button[type="submit"]');
+    botonEnviar.disabled = true;
+    try {
+      const correo = {
+        para,
+        asunto: campos.asunto.value.trim() || `Factura ${factura.numero} · SHADDAI`,
+        html: cuerpoCorreoFactura(factura, campos.mensaje.value.trim()),
+        estado: 'pendiente',
+      };
+      const { error } = await sb().from('oms_outbox').insert(correo);
+      if (error) throw new Error(mensajeError(error));
+      modal.cerrar();
+      toast(`Factura ${factura.numero} en la Bandeja de salida: se envía por SMTP en unos segundos.`);
+      if (alGuardar) await alGuardar();
+      // Comprobación amable: si a los 6 segundos ya está «enviado», lo decimos
+      setTimeout(async () => {
+        try {
+          const fila = (await asegurar(sb().from('oms_outbox').select('estado').eq('para', para).eq('asunto', correo.asunto).order('creado_en', { ascending: false }).limit(1)))?.[0];
+          if (fila?.estado === 'enviado') toast(`Factura ${factura.numero} enviada a ${para}.`);
+          else toast(`La factura sigue pendiente en la Bandeja: revisa Ajustes → SMTP si no llega.`, 'error');
+        } catch { /* silencioso: la bandeja es la fuente de verdad */ }
+      }, 6000);
+    } catch (error) {
+      toast(error.message, 'error');
+      botonEnviar.disabled = false;
     }
   });
 }

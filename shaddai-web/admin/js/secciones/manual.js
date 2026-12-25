@@ -290,6 +290,13 @@ const SECCIONES_MANUAL = [
       con botón «+ Añadir línea»), el envío y el método de pago; los totales se calculan solos con la misma
       lógica de impuestos que los pedidos (IVA incluido o añadido, IRPF, recargo de equivalencia). Se guarda
       con número propio en el mismo historial y es reimprimible y anulable como cualquier otra.</p>
+      <h3>Enviar la factura por email</h3>
+      <p>En <em>Facturas</em>, cada factura emitida tiene el botón <strong>«Enviar por email»</strong>: eliges
+      destinatario (por defecto, el email del cliente), asunto y un mensaje personal opcional; la factura viaja
+      incrustada en el cuerpo del correo, idéntica a la guardada. El envío sale por el SMTP configurado en
+      <em>Ajustes → SMTP</em> (el remitente registrado, p. ej. <code>info@omshaddai.com</code>): si el SMTP está
+      activo se envía al momento y queda «enviado» en la <em>Bandeja de entrada</em>; si no, queda pendiente y
+      puedes reenviarlo con «Reintentar (SMTP)».</p>
       <h3>Gestión</h3>
       <p>Cada factura guarda una <strong>copia fija</strong> de sus datos (cliente, emisor, líneas, impuestos):
       reimprimir años después da siempre el mismo documento aunque cambien los ajustes. Desde la sección
