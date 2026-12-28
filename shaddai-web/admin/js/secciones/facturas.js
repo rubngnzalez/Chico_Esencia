@@ -971,21 +971,28 @@ export function abrirEnviarFactura(factura, { alGuardar = null } = {}) {
     const botonEnviar = formulario.querySelector('button[type="submit"]');
     botonEnviar.disabled = true;
     try {
-      const correo = {
-        para,
-        asunto: campos.asunto.value.trim() || `Factura ${factura.numero} · SHADDAI`,
-        html: cuerpoCorreoFactura(factura, campos.mensaje.value.trim()),
-        estado: 'pendiente',
-      };
-      const { error } = await sb().from('oms_outbox').insert(correo);
-      if (error) throw new Error(mensajeError(error));
+      const asunto = campos.asunto.value.trim() || `Factura ${factura.numero} · SHADDAI`;
+      const html = cuerpoCorreoFactura(factura, campos.mensaje.value.trim());
+      // Se encola con la RPC segura (la RLS de oms_outbox no permite INSERT
+      // directo al personal): security definer + check de rol dentro.
+      const { data: idCorreo, error } = await sb().rpc('oms_encolar_correo', {
+        p_para: para,
+        p_asunto: asunto,
+        p_html: html,
+      });
+      if (error) {
+        const faltaMigracion = error.code === '42883' || /oms_encolar_correo/i.test(error.message || '');
+        throw new Error(faltaMigracion
+          ? 'Falta aplicar la migración 2026-12-28-correo-encolar.sql en Supabase (SQL Editor → pegar → Run).'
+          : mensajeError(error));
+      }
       modal.cerrar();
       toast(`Factura ${factura.numero} en la Bandeja de salida: se envía por SMTP en unos segundos.`);
       if (alGuardar) await alGuardar();
       // Comprobación amable: si a los 6 segundos ya está «enviado», lo decimos
       setTimeout(async () => {
         try {
-          const fila = (await asegurar(sb().from('oms_outbox').select('estado').eq('para', para).eq('asunto', correo.asunto).order('creado_en', { ascending: false }).limit(1)))?.[0];
+          const fila = (await asegurar(sb().from('oms_outbox').select('estado').eq('id', idCorreo).maybeSingle()));
           if (fila?.estado === 'enviado') toast(`Factura ${factura.numero} enviada a ${para}.`);
           else toast(`La factura sigue pendiente en la Bandeja: revisa Ajustes → SMTP si no llega.`, 'error');
         } catch { /* silencioso: la bandeja es la fuente de verdad */ }

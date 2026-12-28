@@ -305,8 +305,10 @@ const SECCIONES_MANUAL = [
       solos; cuidado si la factura ya se ha entregado al cliente o a Hacienda) y <strong>anular</strong> las
       que se retiren: la anulación no borra nada, deja el número con la marca «FACTURA ANULADA» visible, como
       exige la práctica contable. Un pedido solo puede tener una factura viva a la vez.</p>
-      <p><strong>Instalación única</strong>: requiere la migración
-      <code>supabase/actualizaciones/2026-12-23-facturas.sql</code> (SQL Editor → Run).</p>`,
+      <p><strong>Instalación</strong>: requiere las migraciones
+      <code>supabase/actualizaciones/2026-12-23-facturas.sql</code> y
+      <code>supabase/actualizaciones/2026-12-28-correo-encolar.sql</code> (la segunda permite encolar correos
+      desde el panel: sin ella, «Enviar por email» avisa de que falta) — SQL Editor → Run.</p>`,
   },
 ];
 
